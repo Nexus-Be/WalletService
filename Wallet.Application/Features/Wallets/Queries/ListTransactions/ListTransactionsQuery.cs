@@ -76,4 +76,7 @@ public sealed record WalletTransactionResponse(
     decimal BalanceAfter,
     string Status,
     string Note,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    decimal BalanceBefore,
+    decimal BalanceDelta,
+    string? PaymentMethod);

@@ -133,7 +133,22 @@ internal sealed class ListTransactionsQueryHandler : IRequestHandler<ListTransac
                 t.BalanceAfter,
                 t.Status.ToString(),
                 t.Note ?? string.Empty,
-                t.CreatedAt
+                t.CreatedAt,
+                t.BalanceBefore,
+                t.BalanceAfter - t.BalanceBefore,
+                t.Type == WalletTransactionType.PurchaseDebit ? "Wallet" :
+                t.Type == WalletTransactionType.TopupStripe ? "Stripe" :
+                t.Type == WalletTransactionType.TopupVnpay ? "VnPay" :
+                t.Type == WalletTransactionType.DirectGatewayPayment && t.ReferenceId != null
+                    ? _context.DirectPaymentOrders
+                        .Where(order => order.OrderId == t.ReferenceId)
+                        .Select(order => !string.IsNullOrEmpty(order.VnpTxnRef) ? "VnPay" :
+                            _context.StripePaymentAttempts.Any(attempt =>
+                                attempt.DirectPaymentOrderId == order.Id &&
+                                attempt.Purpose == StripePaymentPurpose.DirectOrder &&
+                                attempt.OwnerId == userGuid) ? "Stripe" : null)
+                        .FirstOrDefault()
+                    : null
             ))
             .ToListAsync(cancellationToken);
 

@@ -22,7 +22,7 @@
 * `GET /api/v1/wallets/withdrawals` → `ListMyWithdrawalsQuery`; `GET /api/v1/wallets/withdrawals/{id:guid}` → `GetMyWithdrawalQuery`; `POST /api/v1/wallets/withdrawals/{id:guid}/cancel` → `CancelWithdrawalCommand` (hủy lệnh `Pending` và nhả `LockedBalance`).
 * `GET /api/v1/wallets/bank-accounts` → `ListMyBankAccountsQuery`; `POST /api/v1/wallets/bank-accounts` → `CreateBankAccountCommand`; `PATCH /api/v1/wallets/bank-accounts/{id:guid}/default` → `SetDefaultBankAccountCommand`; `DELETE /api/v1/wallets/bank-accounts/{id:guid}` → `DeleteBankAccountCommand`.
 * `POST /api/v1/wallets/transfers` → `TransferCommand` → `TransferCommandHandler` (chặn khi ví gửi hoặc nhận `FROZEN`).
-* `GET /api/v1/wallets/transactions` → `ListTransactionsQuery` → `ListTransactionsQueryHandler`; `GET /api/v1/wallets/transactions/{id:guid}` → `GetTransactionByIdQuery`.
+* `GET /api/v1/wallets/transactions` → `ListTransactionsQuery` → `ListTransactionsQueryHandler`; trả `amount`, `balanceBefore`, `balanceAfter`, `balanceDelta` và `paymentMethod` (`Wallet`, `Stripe`, `VnPay` hoặc `null`). Thanh toán trực tiếp ngoài ví có thể có `balanceDelta = 0`. Xem validation, lỗi và payload trong [List transactions](../docs/api/wallet-payments.md#list-transactions). `GET /api/v1/wallets/transactions/{id:guid}` → `GetTransactionByIdQuery` (không đổi).
 * `POST /api/v1/wallets/stripe/webhooks` → `ProcessStripeWebhookCommand` → `ProcessStripeWebhookCommandHandler` (anonymous; xác minh `Stripe-Signature`, body nguyên bản).
 
 ### 1.2. Quản trị (`AdminWalletsController` — `/api/v1/admin/wallets`)

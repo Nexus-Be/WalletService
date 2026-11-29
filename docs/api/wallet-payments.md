@@ -221,6 +221,15 @@ x-user-id: 11111111-1111-1111-1111-111111111111
 
 All query parameters are optional. `page` defaults to `1`; `pageSize` defaults to `10`. `page` must be at least `1`, and `pageSize` must be between `1` and `100`; out-of-range values return `400 VAL_INVALID_INPUT`. `fromDate` and `toDate` are optional ISO-8601 timestamps, and `fromDate` must not be later than `toDate`. `type` accepts `ALL`, `DEPOSIT`, `WITHDRAWAL`, `PAYMENT`, `REFUND`, or a defined `WalletTransactionType` name. `DEPOSIT` includes historical `TopupVnpay` and `TopupStripe` transactions; `REFUND` includes `AuctionDepositRefund`. An invalid type returns a validation error.
 
+The list is scoped to the authenticated wallet user. Each row reports `amount` separately from the signed wallet movement, `balanceDelta` (`balanceAfter - balanceBefore`). The balances are stored snapshots of the wallet's total balance, not its current available balance. A direct gateway payment can have a nonzero `amount` and a zero `balanceDelta`.
+
+`paymentMethod` is `Wallet` for a wallet order payment, `Stripe` or `VnPay` for a known provider, and `null` when no payment method is established. `Stripe` identifies the provider only; it does not identify a card or bank transfer. Direct gateway rows use a linked legacy VNPay reference or a Stripe attempt belonging to the requester.
+
+| Status | Error code | Message / condition |
+| --- | --- | --- |
+| 400 | `VAL_INVALID_INPUT` | One or more validation errors occurred. A pagination value, date range, type, status, or reference filter is invalid. |
+| 401 | `UNAUTHORIZED` | Authentication is required to access this resource. No valid wallet user identity is available. |
+
 **`200 OK`**
 
 ```json
@@ -233,7 +242,10 @@ All query parameters are optional. `page` defaults to `1`; `pageSize` defaults t
       "type": "TopupVnpay",
       "amount": 100000,
       "currency": "Vnd",
+      "balanceBefore": 0,
       "balanceAfter": 100000,
+      "balanceDelta": 100000,
+      "paymentMethod": "VnPay",
       "status": "Success",
       "note": "VNPay topup TOPUP-reference",
       "createdAt": "2026-11-02T10:00:00+00:00"
@@ -249,6 +261,10 @@ All query parameters are optional. `page` defaults to `1`; `pageSize` defaults t
   }
 }
 ```
+
+- [x] Wallet query returns balance snapshots, movement and known method.
+- [x] Wallet tests passed in Release with disposable PostgreSQL.
+- [ ] Verify the deployed Gateway response using a wallet user's session.
 
 ### Request a withdrawal
 
