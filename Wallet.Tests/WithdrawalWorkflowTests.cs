@@ -21,7 +21,7 @@ using Xunit;
 public sealed class WithdrawalWorkflowTests
 {
     [Fact]
-    public async Task RequestWithdrawal_IdempotentReplay_ReturnsSameWithdrawalWithoutDoubleLock()
+    public async Task RequestWithdrawal_IdempotentReplay_ReturnsSameWithdrawalWithoutDoubleDebit()
     {
         using var context = new TestWalletDbContext(Guid.NewGuid().ToString());
         var userId = Guid.NewGuid();
@@ -39,8 +39,10 @@ public sealed class WithdrawalWorkflowTests
         Assert.False(first.IsReplay);
         Assert.True(second.IsReplay);
         Assert.Equal(first.WithdrawalId, second.WithdrawalId);
-        Assert.Equal(100_000m, wallet.LockedBalance);
+        Assert.Equal(0m, wallet.LockedBalance);
+        Assert.Equal(400_000m, wallet.Balance);
         Assert.Single(context.WithdrawalRequests);
+        Assert.Single(context.WalletTransactions, item => item.Type == WalletTransactionType.WithdrawalDebit);
     }
 
     [Fact]
@@ -170,7 +172,7 @@ public sealed class WithdrawalWorkflowTests
         await proc.Handle(new ProcessWithdrawalCommand("Approve") { WithdrawalId = id, AdminUserId = adminId }, default);
 
         var failed = await proc.Handle(
-            new ProcessWithdrawalCommand("Fail", AdminNote: "Invalid beneficiary bank account")
+            new ProcessWithdrawalCommand("Fail", AdminNote: "Invalid beneficiary bank account", BankVerifiedNotTransferred: true)
             { WithdrawalId = id, AdminUserId = adminId }, default);
 
         Assert.Equal("Failed", failed.Status);
@@ -238,7 +240,7 @@ public sealed class WithdrawalWorkflowTests
     }
 
     [Fact]
-    public async Task CancelWithdrawal_PendingReleasesLock_ApprovedReturns409_NonOwnerReturns404()
+    public async Task CancelWithdrawal_PendingRefunds_ApprovedReturns409_NonOwnerReturns404()
     {
         using var context = new TestWalletDbContext(Guid.NewGuid().ToString());
         var sellerId = Guid.NewGuid();
@@ -258,6 +260,9 @@ public sealed class WithdrawalWorkflowTests
         Assert.Equal("Cancelled", cancelled.Status);
         Assert.Equal(0m, wallet.LockedBalance);
         Assert.Equal(500_000m, wallet.AvailableBalance);
+        var reversal = Assert.Single(context.WalletTransactions.Where(item => item.Type == WalletTransactionType.WithdrawalReversal));
+        Assert.Equal(pendingId, reversal.ReferenceId);
+        Assert.Contains("cancelled", reversal.Note);
         Assert.Single(context.AuditLogs.Where(a => a.Action == AuditAction.WithdrawalCancel));
 
         var secondResp = await reqHandler.Handle(
@@ -272,6 +277,34 @@ public sealed class WithdrawalWorkflowTests
             cancelHandler.Handle(new CancelWithdrawalCommand(secondId) { UserId = sellerId }, default));
         Assert.Equal("WITHDRAWAL_INVALID_TRANSITION", conflict.ErrorCode);
         Assert.Equal(409, conflict.StatusCode);
+    }
+
+    [Fact]
+    public async Task Reject_RefundsDebitedRequestOnce_AndPreservesOtherHolds()
+    {
+        using var context = new TestWalletDbContext(Guid.NewGuid().ToString());
+        var sellerId = Guid.NewGuid();
+        var wallet = AddWallet(context, sellerId, 150_000m);
+        wallet.LockFunds(50_000m);
+        await context.SaveChangesAsync();
+        var created = await new RequestWithdrawalCommandHandler(context).Handle(
+            new RequestWithdrawalCommand(100_000m, "VND", "VCB", "1234567890", "Seller")
+            { UserId = sellerId.ToString(), IdempotencyKey = "reject-at-limit" }, default);
+        Assert.Equal(0m, wallet.AvailableBalance);
+
+        var reject = new ProcessWithdrawalCommand("Reject", AdminNote: "Invalid beneficiary")
+        { WithdrawalId = Guid.Parse(created.WithdrawalId), AdminUserId = Guid.NewGuid().ToString() };
+        var handler = new ProcessWithdrawalCommandHandler(context);
+        var result = await handler.Handle(reject, default);
+        await Assert.ThrowsAsync<BusinessRuleValidationException>(() => handler.Handle(reject, default));
+
+        Assert.Equal("Rejected", result.Status);
+        Assert.Equal("Invalid beneficiary", result.StatusReason);
+        Assert.Equal(150_000m, wallet.Balance);
+        Assert.Equal(50_000m, wallet.LockedBalance);
+        var reversal = Assert.Single(context.WalletTransactions.Where(item => item.Type == WalletTransactionType.WithdrawalReversal));
+        Assert.Equal(reject.WithdrawalId, reversal.ReferenceId);
+        Assert.Contains("rejected", reversal.Note);
     }
 
     [Fact]
@@ -420,10 +453,15 @@ public sealed class WithdrawalWorkflowTests
 
         await proc.Handle(new ProcessWithdrawalCommand("StartProcessing") { WithdrawalId = id2, AdminUserId = adminId }, default);
         var processingFailErr = await Assert.ThrowsAsync<BusinessRuleValidationException>(() =>
-            proc.Handle(new ProcessWithdrawalCommand("Fail", AdminNote: "Must use ResolveFailed")
+            proc.Handle(new ProcessWithdrawalCommand("Fail", AdminNote: "Unverified payout")
             { WithdrawalId = id2, AdminUserId = adminId }, default));
-        Assert.Equal("WITHDRAWAL_INVALID_TRANSITION", processingFailErr.ErrorCode);
-        Assert.Equal(409, processingFailErr.StatusCode);
+        Assert.Equal("VAL_INVALID_INPUT", processingFailErr.ErrorCode);
+        var failed = await proc.Handle(new ProcessWithdrawalCommand("Fail", AdminNote: "Bank rejected transfer",
+            BankVerifiedNotTransferred: true, VerificationEvidence: "Bank inquiry confirmed no debit")
+            { WithdrawalId = id2, AdminUserId = adminId }, default);
+        Assert.Equal("Failed", failed.Status);
+        Assert.Single(context.WalletTransactions, item =>
+            item.ReferenceId == id2 && item.Type == WalletTransactionType.WithdrawalReversal);
     }
 
     [Fact]

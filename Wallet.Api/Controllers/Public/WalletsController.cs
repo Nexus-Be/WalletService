@@ -19,6 +19,7 @@ using Wallet.Application.Features.BankAccounts;
 using Wallet.Application.Features.BankAccounts.Commands.CreateBankAccount;
 using Wallet.Application.Features.BankAccounts.Commands.DeleteBankAccount;
 using Wallet.Application.Features.BankAccounts.Commands.SetDefaultBankAccount;
+using Wallet.Application.Features.BankAccounts.Commands.UpdateBankAccount;
 using Wallet.Application.Features.BankAccounts.Queries.ListMyBankAccounts;
 using Wallet.Application.Features.Checkout.Commands.AdjustOrderPayment;
 using Wallet.Application.Features.Checkout.Commands.CancelDirectPayment;
@@ -180,7 +181,7 @@ public sealed class WalletsController : ControllerBase
         return StatusCode(StatusCodes.Status201Created, result);
     }
 
-    /// <summary>Creates a pending withdrawal request and reserves available wallet funds.</summary>
+    /// <summary>Creates a pending withdrawal and debits available wallet funds.</summary>
     [HttpPost("withdrawals")]
     [RequireRole("seller")]
     [ReleaseFeatureAttribute(ReleaseFeature.Withdrawals)]
@@ -213,11 +214,12 @@ public sealed class WalletsController : ControllerBase
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
         [FromQuery] string? status = null,
+        [FromQuery] bool oldestFirst = false,
         CancellationToken cancellationToken = default)
     {
         if (!this.TryGetUserId(out var userGuid, out var authError)) return authError;
         return Ok(await _sender.Send(
-            new ListMyWithdrawalsQuery(page, pageSize, status) { UserId = userGuid },
+            new ListMyWithdrawalsQuery(page, pageSize, status, oldestFirst) { UserId = userGuid },
             cancellationToken));
     }
 
@@ -262,6 +264,17 @@ public sealed class WalletsController : ControllerBase
         if (!this.TryGetUserId(out var userGuid, out var authError)) return authError;
         var created = await _sender.Send(command with { UserId = userGuid }, cancellationToken);
         return StatusCode(StatusCodes.Status201Created, created);
+    }
+
+    /// <summary>Updates a saved bank account owned by the authenticated seller.</summary>
+    [HttpPatch("bank-accounts/{id:guid}")]
+    [RequireRole("seller")]
+    [ProducesResponseType(typeof(BankAccountResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> UpdateBankAccount(
+        Guid id, [FromBody] UpdateBankAccountCommand command, CancellationToken cancellationToken)
+    {
+        if (!this.TryGetUserId(out var userGuid, out var authError)) return authError;
+        return Ok(await _sender.Send(command with { UserId = userGuid, BankAccountId = id }, cancellationToken));
     }
 
     /// <summary>Marks one of the authenticated seller's saved bank accounts as default.</summary>

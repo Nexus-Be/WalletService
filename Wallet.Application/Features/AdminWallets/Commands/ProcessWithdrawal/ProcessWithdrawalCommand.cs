@@ -83,13 +83,20 @@ public sealed record ProcessWithdrawalCommand(
                     new[] { nameof(TransferReference) });
             }
         }
-        else if (action == WithdrawalAction.Fail)
+        else if (action is WithdrawalAction.Fail or WithdrawalAction.Reject)
         {
+            if (action == WithdrawalAction.Fail && !BankVerifiedNotTransferred)
+            {
+                yield return new ValidationResult(
+                    "Bank verification is required to refund a failed withdrawal.",
+                    new[] { nameof(BankVerifiedNotTransferred) });
+            }
+
             var reason = AdminNote?.Trim() ?? string.Empty;
             if (reason.Length < WithdrawalWorkflow.MinReasonLength || reason.Length > WithdrawalWorkflow.MaxReasonLength)
             {
                 yield return new ValidationResult(
-                    "Admin note between 3 and 500 characters is required when failing a withdrawal.",
+                    "Admin note between 3 and 500 characters is required.",
                     new[] { nameof(AdminNote) });
             }
         }

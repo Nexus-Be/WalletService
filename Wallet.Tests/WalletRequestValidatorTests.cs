@@ -250,7 +250,7 @@ public class WalletRequestValidatorTests
             WithdrawalId = Guid.NewGuid(),
             AdminUserId = Guid.NewGuid().ToString()
         };
-        var reject = new ProcessWithdrawalCommand("Reject")
+        var reject = new ProcessWithdrawalCommand("Reject", AdminNote: "Invalid bank details")
         {
             WithdrawalId = Guid.NewGuid(),
             AdminUserId = Guid.NewGuid().ToString()
@@ -258,6 +258,8 @@ public class WalletRequestValidatorTests
 
         Assert.Empty(ValidateModel(approve));
         Assert.Empty(ValidateModel(reject));
+        Assert.Contains(ValidateModel(reject with { AdminNote = null }),
+            error => error.MemberNames.Contains(nameof(ProcessWithdrawalCommand.AdminNote)));
     }
 
     [Theory]

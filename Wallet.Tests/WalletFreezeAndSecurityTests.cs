@@ -178,7 +178,7 @@ public sealed class WalletFreezeAndSecurityTests
         Assert.Equal("Rejected", rejected.Status);
 
         var failed = await wdProc.Handle(
-            new ProcessWithdrawalCommand("Fail", AdminNote: "Returned to frozen wallet") { WithdrawalId = approvedForCompleteAndFail.Id, AdminUserId = adminId },
+            new ProcessWithdrawalCommand("Fail", AdminNote: "Returned to frozen wallet", BankVerifiedNotTransferred: true) { WithdrawalId = approvedForCompleteAndFail.Id, AdminUserId = adminId },
             default);
         Assert.Equal("Failed", failed.Status);
     }

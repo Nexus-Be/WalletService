@@ -634,7 +634,7 @@ public sealed class P1FunctionalGapsTests
         Assert.Equal("WALLET_FROZEN", completeFrozen.ErrorCode);
 
         await handler.Handle(
-            new ProcessWithdrawalCommand("Fail", AdminNote: "Bank rejected account number")
+            new ProcessWithdrawalCommand("Fail", AdminNote: "Bank rejected account number", BankVerifiedNotTransferred: true)
             {
                 WithdrawalId = approved.Id,
                 AdminUserId = adminId,

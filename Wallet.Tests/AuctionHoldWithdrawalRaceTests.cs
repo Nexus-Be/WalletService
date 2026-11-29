@@ -1,7 +1,9 @@
 namespace Wallet.Tests;
 
 using Microsoft.EntityFrameworkCore;
+using Wallet.Application.Features.AdminWallets.Commands.ProcessWithdrawal;
 using Wallet.Application.Features.Holds.Commands.CreateHold;
+using Wallet.Application.Features.Withdrawals.Commands.CancelWithdrawal;
 using Wallet.Application.Features.Holds.Commands.ReleaseHold;
 using Wallet.Application.Features.Withdrawals.Commands.RequestWithdrawal;
 using Wallet.Domain.Entities;
@@ -37,7 +39,52 @@ public sealed class AuctionHoldWithdrawalRaceTests
             Succeeds(() => new RequestWithdrawalCommandHandler(b).Handle(withdrawal, default)));
         Assert.Single(results, value => value);
         await using var verify = new WalletDbContext(options);
-        Assert.Equal(70000, (await verify.Wallets.SingleAsync(wallet => wallet.UserId == owner)).LockedBalance);
+        var wallet = await verify.Wallets.SingleAsync(wallet => wallet.UserId == owner);
+        Assert.Equal(30000m, wallet.AvailableBalance);
+        Assert.Equal(results[0] ? 70000m : 0m, wallet.LockedBalance);
+        Assert.Equal(results[1] ? 30000m : 100000m, wallet.Balance);
+    }
+
+    [DisposablePostgresFact]
+    public async Task ConcurrentCancellationAndApproval_OnlyOneWins_AndTheDebitIsNeverRepeated()
+    {
+        var options = await Setup();
+        var owner = Guid.NewGuid();
+        Guid withdrawalId;
+        await using (var setup = new WalletDbContext(options))
+        {
+            setup.Wallets.Add(new WalletAccount { UserId = owner, Balance = 100_000m, Currency = CurrencyCode.Vnd });
+            await setup.SaveChangesAsync();
+            var created = await new RequestWithdrawalCommandHandler(setup).Handle(
+                new RequestWithdrawalCommand(70_000m, "VND", "VCB", "123456", "Seller")
+                { UserId = owner.ToString(), IdempotencyKey = "wd-race-approve-cancel" }, default);
+            withdrawalId = Guid.Parse(created.WithdrawalId);
+        }
+
+        await using var sellerContext = new WalletDbContext(options);
+        await using var staffContext = new WalletDbContext(options);
+        var results = await Task.WhenAll(
+            TryTransition(() => new CancelWithdrawalCommandHandler(sellerContext).Handle(
+                new CancelWithdrawalCommand(withdrawalId) { UserId = owner }, default)),
+            TryTransition(() => new ProcessWithdrawalCommandHandler(staffContext).Handle(
+                new ProcessWithdrawalCommand("Approve") { WithdrawalId = withdrawalId, AdminUserId = Guid.NewGuid().ToString() }, default)));
+        Assert.Single(results, value => value);
+
+        await using var verify = new WalletDbContext(options);
+        var wallet = await verify.Wallets.SingleAsync(item => item.UserId == owner);
+        var request = await verify.WithdrawalRequests.SingleAsync(item => item.Id == withdrawalId);
+        var entries = await verify.WalletTransactions.Where(item => item.ReferenceId == withdrawalId).ToListAsync();
+        Assert.Single(entries, entry => entry.Type == WalletTransactionType.WithdrawalDebit);
+        Assert.Equal(results[0] ? 1 : 0, entries.Count(entry => entry.Type == WalletTransactionType.WithdrawalReversal));
+        Assert.Equal(results[0] ? WithdrawalStatus.Cancelled : WithdrawalStatus.Approved, request.Status);
+        Assert.Equal(results[0] ? 100_000m : 30_000m, wallet.Balance);
+    }
+
+    private static async Task<bool> TryTransition(Func<Task> action)
+    {
+        try { await action(); return true; }
+        catch (BusinessRuleValidationException error) when (error.ErrorCode == "WITHDRAWAL_INVALID_TRANSITION")
+        { return false; }
     }
 
     [DisposablePostgresFact]

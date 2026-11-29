@@ -2,7 +2,6 @@ namespace Wallet.Application.Features.AdminWallets.Commands.ProcessWithdrawal;
 
 using System;
 using System.Diagnostics;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using MediatR;
@@ -94,32 +93,33 @@ internal sealed class ProcessWithdrawalCommandHandler
                     withdrawal.GatewayReferenceId = approveReference;
                 }
 
-                wallet.CompleteLockedWithdrawal(withdrawal.Amount);
+                var debitId = await WithdrawalAccounting.FindDebitIdAsync(_context, withdrawal, cancellationToken);
+                if (debitId is null)
+                {
+                    var balanceBefore = wallet.Balance;
+                    wallet.CompleteLockedWithdrawal(withdrawal.Amount);
+                    debitId = WithdrawalAccounting.RecordDebit(_context, wallet, withdrawal, balanceBefore).Id;
+                }
+
+                transactionId = debitId.ToString();
                 withdrawal.Status = WithdrawalStatus.Approved;
                 withdrawal.ProcessedAt = now;
-                var debit = new WalletTransaction
-                {
-                    WalletId = wallet.Id,
-                    UserId = wallet.UserId.ToString(),
-                    Type = WalletTransactionType.WithdrawalDebit,
-                    Amount = withdrawal.Amount,
-                    Currency = wallet.Currency.ToString(),
-                    BalanceBefore = wallet.Balance + withdrawal.Amount,
-                    BalanceAfter = wallet.Balance,
-                    ReferenceId = withdrawal.Id,
-                    Status = TransactionStatus.Success,
-                    Note = $"Withdrawal to {withdrawal.BankName}, {WithdrawalWorkflow.MaskAccount(withdrawal.BankAccountNumber)}; fee {withdrawal.Fee.ToString("0.00", CultureInfo.InvariantCulture)}"
-                };
-                _context.WalletTransactions.Add(debit);
-                transactionId = debit.Id.ToString();
                 break;
 
             case WithdrawalAction.Reject:
-                wallet.ReleaseLockedFunds(withdrawal.Amount);
+                var rejectionReason = request.AdminNote?.Trim() ?? string.Empty;
+                if (rejectionReason.Length < WithdrawalWorkflow.MinReasonLength ||
+                    rejectionReason.Length > WithdrawalWorkflow.MaxReasonLength)
+                {
+                    throw new BusinessRuleValidationException("VAL_INVALID_INPUT",
+                        "A rejection reason between 3 and 500 characters is required.");
+                }
+
+                var rejectRefund = await WithdrawalAccounting.RefundPendingAsync(_context, wallet, withdrawal,
+                    $"Withdrawal refund: rejected. {rejectionReason}", cancellationToken);
+                transactionId = rejectRefund?.Id.ToString();
                 withdrawal.Status = WithdrawalStatus.Rejected;
-                withdrawal.StatusReason = string.IsNullOrWhiteSpace(request.AdminNote)
-                    ? null
-                    : request.AdminNote.Trim();
+                withdrawal.StatusReason = rejectionReason;
                 withdrawal.ProcessedAt = now;
                 break;
 
@@ -156,11 +156,16 @@ internal sealed class ProcessWithdrawalCommandHandler
                         "A failure reason between 3 and 500 characters is required.");
                 }
 
-                if (action == WithdrawalAction.ResolveFailed)
+                if (!request.BankVerifiedNotTransferred)
+                {
+                    throw new BusinessRuleValidationException("VAL_INVALID_INPUT",
+                        "Bank verification is required to refund a failed withdrawal.");
+                }
+
+                if (withdrawal.Status == WithdrawalStatus.Processing)
                 {
                     verificationEvidence = request.VerificationEvidence?.Trim() ?? string.Empty;
-                    if (!request.BankVerifiedNotTransferred ||
-                        verificationEvidence.Length < WithdrawalWorkflow.MinReasonLength ||
+                    if (verificationEvidence.Length < WithdrawalWorkflow.MinReasonLength ||
                         verificationEvidence.Length > WithdrawalWorkflow.MaxReasonLength)
                     {
                         throw new BusinessRuleValidationException(
@@ -169,22 +174,8 @@ internal sealed class ProcessWithdrawalCommandHandler
                     }
                 }
 
-                var balanceBefore = wallet.Balance;
-                wallet.Deposit(withdrawal.Amount);
-                var reversal = new WalletTransaction
-                {
-                    WalletId = wallet.Id,
-                    UserId = wallet.UserId.ToString(),
-                    Type = WalletTransactionType.WithdrawalReversal,
-                    Amount = withdrawal.Amount,
-                    Currency = wallet.Currency.ToString(),
-                    BalanceBefore = balanceBefore,
-                    BalanceAfter = wallet.Balance,
-                    ReferenceId = withdrawal.Id,
-                    Status = TransactionStatus.Success,
-                    Note = $"Withdrawal reversal: {reason}"
-                };
-                _context.WalletTransactions.Add(reversal);
+                var reversal = WithdrawalAccounting.Refund(_context, wallet, withdrawal,
+                    $"Withdrawal refund: transfer failed. {reason}");
                 transactionId = reversal.Id.ToString();
                 withdrawal.GatewayReferenceId = null;
                 withdrawal.Status = WithdrawalStatus.Failed;

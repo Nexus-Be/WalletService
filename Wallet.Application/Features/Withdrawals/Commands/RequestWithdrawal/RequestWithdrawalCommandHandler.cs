@@ -47,10 +47,9 @@ internal sealed class RequestWithdrawalCommandHandler : IRequestHandler<RequestW
         }
 
         await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        await _context.LockAuctionKeyAsync($"bank-account:{userId}", cancellationToken);
         var wallet = await _context.LockWalletByUserIdAsync(userId, cancellationToken)
                      ?? throw new WalletNotFoundException(userId.ToString());
-
-        wallet.EnsureActive();
 
         if (wallet.Currency != CurrencyCode.Vnd)
         {
@@ -59,26 +58,16 @@ internal sealed class RequestWithdrawalCommandHandler : IRequestHandler<RequestW
                 "Withdrawals are only supported for VND wallets.");
         }
 
-        var (bankAccountId, bankName, accountNumber, accountHolder) =
-            await ResolveBankDetailsAsync(request, userId.ToString(), cancellationToken);
-
-        var fingerprint = WithdrawalWorkflow.Fingerprint(
-            wallet.Id,
-            request.Amount,
-            "VND",
-            bankName,
-            accountNumber,
-            accountHolder);
-
         var existing = await _context.WithdrawalRequests
             .AsNoTracking()
             .FirstOrDefaultAsync(
                 r => r.WalletId == wallet.Id && r.ClientIdempotencyKey == idempotencyKey,
                 cancellationToken);
 
+        var fingerprint = FingerprintRequest(wallet.Id, request);
         if (existing is not null)
         {
-            if (!string.Equals(existing.RequestFingerprint, fingerprint, StringComparison.Ordinal))
+            if (!MatchesExistingRequest(request, existing, fingerprint))
             {
                 throw new BusinessRuleValidationException(
                     "IDEMPOTENCY_KEY_REUSED",
@@ -98,8 +87,12 @@ internal sealed class RequestWithdrawalCommandHandler : IRequestHandler<RequestW
             };
         }
 
-        var lockedBalanceBefore = wallet.LockedBalance;
-        wallet.LockFunds(request.Amount);
+        var (bankAccountId, bankName, accountNumber, accountHolder) =
+            await ResolveBankDetailsAsync(request, userId.ToString(), cancellationToken);
+
+        wallet.EnsureActive();
+        var balanceBefore = wallet.Balance;
+        wallet.Withdraw(request.Amount);
 
         var withdrawal = new WithdrawalRequest
         {
@@ -116,18 +109,20 @@ internal sealed class RequestWithdrawalCommandHandler : IRequestHandler<RequestW
             RequestFingerprint = fingerprint
         };
         _context.WithdrawalRequests.Add(withdrawal);
+        WithdrawalAccounting.RecordDebit(_context, wallet, withdrawal, balanceBefore);
         _context.AddAuditLog(
             action: AuditAction.WithdrawalRequest,
             entityName: nameof(WithdrawalRequest),
             entityId: withdrawal.Id.ToString(),
-            oldValues: new { LockedBalance = lockedBalanceBefore },
+            oldValues: new { Balance = balanceBefore, wallet.LockedBalance },
             newValues: new
             {
                 withdrawal.Amount,
                 withdrawal.Fee,
                 withdrawal.NetAmount,
-                withdrawal.Status,
-                LockedBalance = wallet.LockedBalance,
+                Status = withdrawal.Status.ToString(),
+                wallet.Balance,
+                wallet.LockedBalance,
                 BankName = withdrawal.BankName
             },
             userId: userId.ToString());
@@ -141,6 +136,43 @@ internal sealed class RequestWithdrawalCommandHandler : IRequestHandler<RequestW
             withdrawal.Fee,
             withdrawal.Status.ToString(),
             withdrawal.CreatedAt);
+    }
+
+    private static string FingerprintRequest(Guid walletId, RequestWithdrawalCommand request)
+    {
+        if (request.BankAccountId is Guid savedId)
+            return WithdrawalWorkflow.Fingerprint(walletId, request.Amount, "VND", "saved", savedId.ToString("D"), "");
+
+        if (string.IsNullOrWhiteSpace(request.BankCode) && string.IsNullOrWhiteSpace(request.AccountNumber) &&
+            string.IsNullOrWhiteSpace(request.AccountHolderName))
+            return WithdrawalWorkflow.Fingerprint(walletId, request.Amount, "VND", "default", "", "");
+
+        return WithdrawalWorkflow.Fingerprint(walletId, request.Amount, "VND", request.BankCode ?? "",
+            request.AccountNumber ?? "", request.AccountHolderName ?? "");
+    }
+
+    private static bool MatchesExistingRequest(
+        RequestWithdrawalCommand request, WithdrawalRequest existing, string fingerprint)
+    {
+        if (existing.Amount != request.Amount)
+            return false;
+
+        var hasManual = !string.IsNullOrWhiteSpace(request.BankCode)
+            || !string.IsNullOrWhiteSpace(request.AccountNumber)
+            || !string.IsNullOrWhiteSpace(request.AccountHolderName);
+        if (request.BankAccountId.HasValue && hasManual)
+            return false;
+
+        if (string.Equals(existing.RequestFingerprint, fingerprint, StringComparison.Ordinal))
+            return true;
+
+        // Older requests fingerprinted the saved account snapshot instead of the input mode.
+        return !hasManual
+            && existing.BankAccountId is Guid originalAccountId
+            && (request.BankAccountId is null || request.BankAccountId == originalAccountId)
+            && string.Equals(existing.RequestFingerprint, WithdrawalWorkflow.Fingerprint(existing.WalletId,
+                existing.Amount, "VND", existing.BankName, existing.BankAccountNumber,
+                existing.BankAccountHolder), StringComparison.Ordinal);
     }
 
     private async Task<(Guid? BankAccountId, string BankName, string AccountNumber, string AccountHolder)>

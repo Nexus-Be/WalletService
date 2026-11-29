@@ -13,7 +13,8 @@ using Wallet.Domain.Enums;
 public sealed record ListMyWithdrawalsQuery(
     [Range(1, int.MaxValue)] int Page = 1,
     [Range(1, 100)] int PageSize = 20,
-    string? Status = null) : IRequest<PagedData<WithdrawalSummaryResponse>>, IRequestValidation
+    string? Status = null,
+    bool OldestFirst = false) : IRequest<PagedData<WithdrawalSummaryResponse>>, IRequestValidation
 {
     [JsonIgnore] public Guid UserId { get; init; }
 

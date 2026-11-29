@@ -697,7 +697,7 @@ public class WalletUseCaseBehaviorTests
 
         var handler = new ProcessWithdrawalCommandHandler(context);
         var result = await handler.Handle(
-            new ProcessWithdrawalCommand("Reject", TransferReference: null)
+            new ProcessWithdrawalCommand("Reject", AdminNote: "Invalid bank details")
             {
                 WithdrawalId = withdrawal.Id,
                 AdminUserId = Guid.NewGuid().ToString()
@@ -735,9 +735,9 @@ public class WalletUseCaseBehaviorTests
     }
 
     [Fact]
-    public async Task RequestWithdrawal_ReservesFundsAndAuditsRequest()
+    public async Task RequestWithdrawal_DebitsFundsAndAuditsRequest()
     {
-        using var context = new TestWalletDbContext(nameof(RequestWithdrawal_ReservesFundsAndAuditsRequest));
+        using var context = new TestWalletDbContext(nameof(RequestWithdrawal_DebitsFundsAndAuditsRequest));
         var userId = Guid.NewGuid();
         var wallet = AddWallet(context, balance: 500_000m, lockedBalance: 50_000m, userId: userId);
         var handler = new RequestWithdrawalCommandHandler(context);
@@ -760,14 +760,17 @@ public class WalletUseCaseBehaviorTests
         Assert.Equal(100_000m, result.Amount);
         Assert.Equal(0m, result.Fee);
         Assert.Equal("Pending", result.Status);
-        Assert.Equal(500_000m, wallet.Balance);
-        Assert.Equal(150_000m, wallet.LockedBalance);
+        Assert.Equal(400_000m, wallet.Balance);
+        Assert.Equal(50_000m, wallet.LockedBalance);
         Assert.Equal(350_000m, wallet.AvailableBalance);
         Assert.Equal("VCB", withdrawal.BankName);
         Assert.Equal("1234567890", withdrawal.BankAccountNumber);
         Assert.Equal("Test User", withdrawal.BankAccountHolder);
         Assert.Equal(initialWithdrawalCount + 1, context.WithdrawalRequests.Count());
-        Assert.DoesNotContain(context.WalletTransactions, t => t.ReferenceId == withdrawal.Id);
+        var debit = Assert.Single(context.WalletTransactions.Where(t => t.ReferenceId == withdrawal.Id));
+        Assert.Equal(WalletTransactionType.WithdrawalDebit, debit.Type);
+        Assert.Equal(500_000m, debit.BalanceBefore);
+        Assert.Equal(400_000m, debit.BalanceAfter);
         Assert.Single(context.AuditLogs.Where(a => a.Action == AuditAction.WithdrawalRequest));
     }
 

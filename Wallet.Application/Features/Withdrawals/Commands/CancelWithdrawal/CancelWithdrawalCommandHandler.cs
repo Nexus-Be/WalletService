@@ -40,7 +40,9 @@ internal sealed class CancelWithdrawalCommandHandler(IWalletDbContext context)
 
         var lockedBefore = wallet.LockedBalance;
         var now = DateTimeOffset.UtcNow;
-        wallet.ReleaseLockedFunds(withdrawal.Amount);
+        var balanceBefore = wallet.Balance;
+        await WithdrawalAccounting.RefundPendingAsync(context, wallet, withdrawal,
+            "Withdrawal refund: cancelled by seller.", cancellationToken);
         withdrawal.Status = WithdrawalStatus.Cancelled;
         withdrawal.StatusReason = "Cancelled by seller.";
         withdrawal.ProcessedAt = now;
@@ -50,8 +52,8 @@ internal sealed class CancelWithdrawalCommandHandler(IWalletDbContext context)
             AuditAction.WithdrawalCancel,
             nameof(WithdrawalRequest),
             withdrawal.Id.ToString(),
-            oldValues: new { Status = WithdrawalStatus.Pending.ToString(), LockedBalance = lockedBefore },
-            newValues: new { Status = withdrawal.Status.ToString(), LockedBalance = wallet.LockedBalance },
+            oldValues: new { Status = WithdrawalStatus.Pending.ToString(), LockedBalance = lockedBefore, Balance = balanceBefore },
+            newValues: new { Status = withdrawal.Status.ToString(), wallet.LockedBalance, wallet.Balance },
             userId: request.UserId.ToString());
 
         await context.SaveChangesAsync(cancellationToken);

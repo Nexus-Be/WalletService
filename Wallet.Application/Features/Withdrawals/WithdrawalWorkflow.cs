@@ -42,7 +42,7 @@ internal static class WithdrawalWorkflow
         WithdrawalAction.Reject => current == WithdrawalStatus.Pending,
         WithdrawalAction.StartProcessing => current == WithdrawalStatus.Approved,
         WithdrawalAction.Complete => current is WithdrawalStatus.Approved or WithdrawalStatus.Processing,
-        WithdrawalAction.Fail => current == WithdrawalStatus.Approved,
+        WithdrawalAction.Fail => current is WithdrawalStatus.Approved or WithdrawalStatus.Processing,
         WithdrawalAction.ResolveFailed => current == WithdrawalStatus.Processing,
         _ => false
     };

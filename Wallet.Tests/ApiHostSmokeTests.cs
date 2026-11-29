@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,6 +19,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Wallet.Application.Interfaces;
 using Wallet.Domain.Entities;
+using Wallet.Domain.Enums;
 using Wallet.Infrastructure.Persistence;
 using Xunit;
 
@@ -121,6 +123,108 @@ public sealed class ApiHostSmokeTests
         }
     }
 
+    [Fact]
+    public async Task SellerAndStaff_ProcessWithdrawalWithSavedRecipientAndOneWalletDebit()
+    {
+        await using var factory = new WalletApiFactory();
+        using var client = factory.CreateClient();
+        var sellerId = Guid.NewGuid();
+        var staffId = Guid.NewGuid();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var database = scope.ServiceProvider.GetRequiredService<WalletDbContext>();
+            database.Wallets.Add(new WalletAccount
+            {
+                UserId = sellerId, Balance = 150_000m, LockedBalance = 50_000m, Currency = CurrencyCode.Vnd
+            });
+            await database.SaveChangesAsync();
+        }
+
+        const string accounts = "/api/v1/wallets/bank-accounts";
+        const string withdrawals = "/api/v1/wallets/withdrawals";
+        const string staffWithdrawals = "/api/v1/admin/wallets/withdrawals";
+        using var bank = await Send(HttpMethod.Post, accounts, sellerId, "seller", HttpStatusCode.Created,
+            new { bankName = "VCB", accountNumber = "12345678", accountHolderName = "Original Seller" });
+        var bankId = bank.RootElement.GetProperty("id").GetGuid();
+        Assert.True(bank.RootElement.GetProperty("isDefault").GetBoolean());
+
+        var submit = new { amount = 100_000, bankAccountId = bankId };
+        using var created = await Send(HttpMethod.Post, withdrawals, sellerId, "seller", HttpStatusCode.Created,
+            submit, idempotencyKey: "wallet-smoke-withdrawal");
+        var id = created.RootElement.GetProperty("withdrawalId").GetGuid();
+        Assert.Equal("Pending", created.RootElement.GetProperty("status").GetString());
+
+        var updatedBank = new { bankName = "ACB", accountNumber = "98765432", accountHolderName = "New Recipient" };
+        using var foreignEdit = await Send(HttpMethod.Patch, $"{accounts}/{bankId}", Guid.NewGuid(), "seller",
+            HttpStatusCode.NotFound, updatedBank);
+        using var edited = await Send(HttpMethod.Patch, $"{accounts}/{bankId}", sellerId, "seller",
+            HttpStatusCode.OK, updatedBank);
+        Assert.True(edited.RootElement.GetProperty("isDefault").GetBoolean());
+
+        using var replay = await Send(HttpMethod.Post, withdrawals, sellerId, "seller", HttpStatusCode.OK,
+            submit, idempotencyKey: "wallet-smoke-withdrawal");
+        Assert.Equal(id, replay.RootElement.GetProperty("withdrawalId").GetGuid());
+        using var conflictingReplay = await Send(HttpMethod.Post, withdrawals, sellerId, "seller", HttpStatusCode.Conflict,
+            new { amount = 100_000 }, idempotencyKey: "wallet-smoke-withdrawal");
+        Assert.Equal("IDEMPOTENCY_KEY_REUSED", conflictingReplay.RootElement.GetProperty("errorCode").GetString());
+
+        using var pending = await Send(HttpMethod.Get, $"{staffWithdrawals}?status=Pending", staffId, "staff",
+            HttpStatusCode.OK);
+        var entry = Assert.Single(pending.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal("Original Seller", entry.GetProperty("bankAccountHolder").GetString());
+        Assert.Equal("12345678", entry.GetProperty("bankAccountNumber").GetString());
+
+        var actionPath = $"{staffWithdrawals}/{id}";
+        using var rejectedWithoutReason = await Send(HttpMethod.Patch, actionPath, staffId, "staff",
+            HttpStatusCode.BadRequest, new { action = "Reject" });
+        using var approved = await Send(HttpMethod.Patch, actionPath, staffId, "staff", HttpStatusCode.OK,
+            new { action = "Approve" });
+        Assert.Equal("Approved", approved.RootElement.GetProperty("status").GetString());
+        using var cancelledTooLate = await Send(HttpMethod.Post, $"{withdrawals}/{id}/cancel", sellerId, "seller",
+            HttpStatusCode.Conflict);
+        using var processing = await Send(HttpMethod.Patch, actionPath, staffId, "staff", HttpStatusCode.OK,
+            new { action = "StartProcessing" });
+        using var completed = await Send(HttpMethod.Patch, actionPath, staffId, "staff", HttpStatusCode.OK,
+            new { action = "Complete", transferConfirmed = true, transferReference = "BANK-SMOKE-1" });
+
+        using (var delete = NewRequest(HttpMethod.Delete, $"{accounts}/{bankId}", sellerId.ToString(), "seller"))
+        using (var deleted = await client.SendAsync(delete))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        }
+        using var replayAfterDelete = await Send(HttpMethod.Post, withdrawals, sellerId, "seller", HttpStatusCode.OK,
+            submit, idempotencyKey: "wallet-smoke-withdrawal");
+        Assert.Equal(id, replayAfterDelete.RootElement.GetProperty("withdrawalId").GetGuid());
+
+        using var mine = await Send(HttpMethod.Get, $"{withdrawals}?status=Completed&oldestFirst=true", sellerId, "seller",
+            HttpStatusCode.OK);
+        var summary = Assert.Single(mine.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal("Completed", summary.GetProperty("status").GetString());
+        Assert.Equal("****5678", summary.GetProperty("maskedAccountNumber").GetString());
+        Assert.NotEqual(default, summary.GetProperty("createdAt").GetDateTimeOffset());
+        Assert.NotEqual(default, summary.GetProperty("processedAt").GetDateTimeOffset());
+        Assert.NotEqual(default, summary.GetProperty("completedAt").GetDateTimeOffset());
+
+        using var verifyScope = factory.Services.CreateScope();
+        var verify = verifyScope.ServiceProvider.GetRequiredService<WalletDbContext>();
+        var wallet = await verify.Wallets.SingleAsync(item => item.UserId == sellerId);
+        Assert.Equal(50_000m, wallet.Balance);
+        Assert.Equal(50_000m, wallet.LockedBalance);
+        var transaction = Assert.Single(await verify.WalletTransactions.Where(item => item.ReferenceId == id).ToListAsync());
+        Assert.Equal(WalletTransactionType.WithdrawalDebit, transaction.Type);
+
+        async Task<JsonDocument> Send(HttpMethod method, string path, Guid userId, string role,
+            HttpStatusCode expectedStatus, object? body = null, string? idempotencyKey = null)
+        {
+            using var request = NewRequest(method, path, userId.ToString(), role);
+            if (body is not null) request.Content = JsonContent.Create(body);
+            if (idempotencyKey is not null) request.Headers.Add("Idempotency-Key", idempotencyKey);
+            using var response = await client.SendAsync(request);
+            Assert.Equal(expectedStatus, response.StatusCode);
+            return JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        }
+    }
+
     private static HttpRequestMessage NewRequest(HttpMethod method, string uri, string userId, string roles)
     {
         var request = new HttpRequestMessage(method, uri);
@@ -145,6 +249,7 @@ public sealed class ApiHostSmokeTests
                 config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["Swagger:Enabled"] = "true",
+                    ["ReleaseFeatures:WithdrawalsEnabled"] = "true",
                     ["Stripe:SecretKey"] = "",
                     ["Stripe:WebhookSecret"] = "",
                     ["Stripe:SuccessUrl"] = "",

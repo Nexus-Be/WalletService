@@ -368,7 +368,7 @@ public class WalletOperationsEdgeCaseTests
         var wallet = AddWallet(context, 500_000m, lockedBalance: 100_000m);
         var withdrawal = AddWithdrawal(context, wallet, 100_000m);
         var handler = new ProcessWithdrawalCommandHandler(context);
-        await handler.Handle(Process(withdrawal, action), default);
+        await handler.Handle(Process(withdrawal, action) with { AdminNote = "Bank details declined" }, default);
         var balance = wallet.Balance;
         var locked = wallet.LockedBalance;
 

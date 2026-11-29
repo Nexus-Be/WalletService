@@ -36,9 +36,10 @@ internal sealed class ListMyWithdrawalsQueryHandler(IWalletDbContext context)
         }
 
         var total = await query.CountAsync(cancellationToken);
-        var items = await query
-            .OrderByDescending(item => item.CreatedAt)
-            .ThenByDescending(item => item.Id)
+        var ordered = request.OldestFirst
+            ? query.OrderBy(item => item.CreatedAt).ThenBy(item => item.Id)
+            : query.OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id);
+        var items = await ordered
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
