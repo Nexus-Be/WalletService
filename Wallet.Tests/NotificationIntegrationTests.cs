@@ -2,6 +2,7 @@ namespace Wallet.Tests;
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -277,6 +278,91 @@ public sealed class NotificationIntegrationTests
 
         Assert.Contains(recorder.Deposits, e => e.SourceEventId == $"hold:{h1:D}:Released" && e.Status == "Released");
         Assert.Contains(recorder.Deposits, e => e.SourceEventId == $"hold:{h2:D}:Forfeited" && e.Status == "Forfeited");
+    }
+
+    [Fact]
+    public async Task ProcessWithdrawal_SanitizesControlCharactersInDisplayReason_AndCapsTraceId()
+    {
+        using var context = new TestWalletDbContext(Guid.NewGuid().ToString());
+        var sellerId = Guid.NewGuid();
+        var wallet = new WalletAccount { Id = Guid.NewGuid(), UserId = sellerId, Balance = 500_000m, LockedBalance = 100_000m, Currency = CurrencyCode.Vnd, Status = "ACTIVE" };
+        var withdrawal = new WithdrawalRequest
+        {
+            Id = Guid.NewGuid(),
+            WalletId = wallet.Id,
+            Amount = 100_000m,
+            Fee = 0m,
+            NetAmount = 100_000m,
+            BankName = "VCB",
+            BankAccountNumber = "1234567890",
+            BankAccountHolder = "Seller",
+            Status = WithdrawalStatus.Pending
+        };
+        context.Wallets.Add(wallet);
+        context.WithdrawalRequests.Add(withdrawal);
+        await context.SaveChangesAsync();
+
+        var recorder = new RecordingNotificationClient();
+        var handler = new ProcessWithdrawalCommandHandler(context, recorder);
+        var longParentId = "00-" + new string('a', 140);
+
+        using var activity = new Activity("test-withdrawal-notification");
+        activity.SetParentId(longParentId);
+        activity.Start();
+        try
+        {
+            await handler.Handle(new ProcessWithdrawalCommand(
+                Action: "Reject",
+                AdminNote: "Line 1\r\nLine 2\twith\ncontrol chars")
+            {
+                WithdrawalId = withdrawal.Id,
+                AdminUserId = Guid.NewGuid().ToString(),
+                ActorIsAdmin = true
+            }, default);
+        }
+        finally
+        {
+            activity.Stop();
+        }
+
+        var sent = Assert.Single(recorder.Withdrawals);
+        Assert.Equal("Line 1 Line 2 with control chars", sent.DisplayReason);
+        Assert.DoesNotContain(sent.DisplayReason!, char.IsControl);
+        Assert.NotNull(sent.TraceId);
+        Assert.True(sent.TraceId!.Length <= 100);
+        Assert.DoesNotContain(sent.TraceId, char.IsControl);
+    }
+
+    [Fact]
+    public async Task CreateHold_CapsLongTraceIdTo100Characters()
+    {
+        using var context = new TestWalletDbContext(Guid.NewGuid().ToString());
+        var bidderId = Guid.NewGuid();
+        context.Wallets.Add(new WalletAccount { Id = Guid.NewGuid(), UserId = bidderId, Balance = 500_000m, Currency = CurrencyCode.Vnd, Status = "ACTIVE" });
+        await context.SaveChangesAsync();
+
+        var recorder = new RecordingNotificationClient();
+        var create = new CreateHoldCommandHandler(context, recorder);
+        var longParentId = "00-" + new string('b', 140);
+
+        using var activity = new Activity("test-hold-notification");
+        activity.SetParentId(longParentId);
+        activity.Start();
+        try
+        {
+            await create.Handle(
+                new CreateHoldCommand(bidderId, "AUCTION_DEPOSIT", "r-trace", 100_000m, "VND", null) { IdempotencyKey = "k-trace-1" },
+                default);
+        }
+        finally
+        {
+            activity.Stop();
+        }
+
+        var sent = Assert.Single(recorder.Deposits);
+        Assert.NotNull(sent.TraceId);
+        Assert.True(sent.TraceId!.Length <= 100);
+        Assert.DoesNotContain(sent.TraceId, char.IsControl);
     }
 
     private sealed class RecordingNotificationClient : INotificationClient

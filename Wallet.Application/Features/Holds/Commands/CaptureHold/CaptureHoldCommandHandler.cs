@@ -169,6 +169,6 @@ internal sealed class CaptureHoldCommandHandler(
             Amount: hold.Amount,
             Currency: "VND",
             ConfirmedAt: result.CapturedAt,
-            TraceId: Activity.Current?.Id);
+            TraceId: NotificationDispatchExtensions.NormalizeTraceId(Activity.Current?.Id));
     }
 }

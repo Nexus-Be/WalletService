@@ -223,9 +223,9 @@ internal sealed class ProcessWithdrawalCommandHandler
                 RecipientUserId: wallet.UserId,
                 Status: withdrawal.Status.ToString(),
                 ConfirmedAt: withdrawal.CompletedAt ?? withdrawal.ProcessedAt ?? now,
-                DisplayReason: withdrawal.StatusReason,
-                TransactionId: transactionId ?? withdrawal.GatewayReferenceId,
-                TraceId: Activity.Current?.Id);
+                DisplayReason: NotificationDispatchExtensions.SanitizeSingleLine(withdrawal.StatusReason, 500),
+                TransactionId: NotificationDispatchExtensions.SanitizeSingleLine(transactionId ?? withdrawal.GatewayReferenceId, 100),
+                TraceId: NotificationDispatchExtensions.NormalizeTraceId(Activity.Current?.Id));
 
             // Written in the same SaveChanges as the money change, so a notification that is owed can never be lost.
             if (_notificationClient is not null)

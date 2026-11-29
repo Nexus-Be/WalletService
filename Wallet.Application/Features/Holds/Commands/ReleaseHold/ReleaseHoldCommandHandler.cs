@@ -105,5 +105,5 @@ internal sealed class ReleaseHoldCommandHandler(
             Amount: hold.Amount,
             Currency: "VND",
             ConfirmedAt: confirmedAt,
-            TraceId: Activity.Current?.Id);
+            TraceId: NotificationDispatchExtensions.NormalizeTraceId(Activity.Current?.Id));
 }

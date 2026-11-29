@@ -1,6 +1,7 @@
 namespace Wallet.Application.Common.Extensions;
 
 using System;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -13,15 +14,63 @@ internal static class NotificationDispatchExtensions
     internal const string WithdrawalEndpoint = "api/v1/notifications/withdrawal-events";
     internal const string WalletTopupEndpoint = "api/v1/notifications/wallet-topups";
 
-    internal static string? NormalizeTraceId(string? traceId)
+    internal static string? NormalizeTraceId(string? traceId) =>
+        SanitizeSingleLine(traceId, 100);
+
+    /// <summary>
+    /// Strips control characters (such as CR/LF/TAB) by collapsing them into single spaces and caps the length so outbound
+    /// notification payloads satisfy downstream single-line validation rules.
+    /// </summary>
+    internal static string? SanitizeSingleLine(string? value, int maxLength)
     {
-        if (string.IsNullOrWhiteSpace(traceId))
+        if (string.IsNullOrWhiteSpace(value) || maxLength <= 0)
         {
             return null;
         }
 
-        var trimmed = traceId.Trim();
-        return trimmed.Length <= 100 ? trimmed : trimmed[..100];
+        var builder = new StringBuilder(Math.Min(value.Length, maxLength));
+        var previousWasSpace = false;
+
+        foreach (var ch in value)
+        {
+            var normalized = char.IsControl(ch) ? ' ' : ch;
+            if (char.IsWhiteSpace(normalized))
+            {
+                if (builder.Length == 0 || previousWasSpace)
+                {
+                    continue;
+                }
+
+                previousWasSpace = true;
+                if (builder.Length < maxLength)
+                {
+                    builder.Append(' ');
+                }
+                else
+                {
+                    break;
+                }
+            }
+            else
+            {
+                previousWasSpace = false;
+                if (builder.Length < maxLength)
+                {
+                    builder.Append(normalized);
+                }
+                else
+                {
+                    break;
+                }
+            }
+        }
+
+        while (builder.Length > 0 && builder[^1] == ' ')
+        {
+            builder.Length--;
+        }
+
+        return builder.Length == 0 ? null : builder.ToString();
     }
 
     /// <summary>

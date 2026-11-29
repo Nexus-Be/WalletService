@@ -121,5 +121,5 @@ internal sealed class RefundCapturedHoldCommandHandler(
             Amount: hold.Amount,
             Currency: "VND",
             ConfirmedAt: hold.ResolvedAt ?? hold.UpdatedAt,
-            TraceId: Activity.Current?.Id);
+            TraceId: NotificationDispatchExtensions.NormalizeTraceId(Activity.Current?.Id));
 }

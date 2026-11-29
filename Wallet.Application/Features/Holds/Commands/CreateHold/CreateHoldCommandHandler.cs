@@ -143,5 +143,5 @@ internal sealed class CreateHoldCommandHandler(
             Amount: amount,
             Currency: "VND",
             ConfirmedAt: confirmedAt,
-            TraceId: Activity.Current?.Id);
+            TraceId: NotificationDispatchExtensions.NormalizeTraceId(Activity.Current?.Id));
 }
