@@ -257,7 +257,7 @@ secrets or signed webhook bodies.
 ## Gateway
 
 - The Render WalletService webhook target is
-  `https://walletservice-r8fp.onrender.com/api/v1/wallets/stripe/webhooks`.
+  `https://<WALLET_SERVICE_HOST>/api/v1/wallets/stripe/webhooks`.
   This is a Stripe-to-service webhook, not a browser return page or an
   authenticated frontend API.
 - Route the authenticated payment initiation and status requests to

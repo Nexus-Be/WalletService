@@ -24,7 +24,7 @@ The implementation adds two CQRS queries, taking the verified baseline of 15 han
 
 ## GitNexus Impact and Preflight
 
-Repository: `/Users/tringuyen/Visual Studio Code/WalletService`; implementation branch: `feature/wallet-phase2-stripe`. GitNexus was refreshed against the current checkout before this plan. The worktree contains Phase 2 specification/planning changes only; no source files have changed.
+Repository: `WalletService`; implementation branch: `feature/wallet-phase2-stripe`. GitNexus was refreshed against the current checkout before this plan. The worktree contains Phase 2 specification/planning changes only; no source files have changed.
 
 | Target | Impact result | Planning consequence |
 |---|---|---|

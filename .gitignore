@@ -26,6 +26,8 @@ bld/
 
 ## User-specific files
 *.rsuser
+*.code-workspace
+.local/
 
 ## OS generated files
 .DS_Store
@@ -61,6 +63,7 @@ appsettings*.json
 !.agents/rules/**
 !.agents/skills/
 !.agents/skills/**
+.agents/plan/
 !.agents/plans/
 .agents/plans/*
 !.agents/plans/plan-template.md
