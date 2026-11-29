@@ -76,7 +76,8 @@ internal sealed class RefundOrderPaymentCommandHandler
                 .AsNoTracking()
                 .FirstOrDefaultAsync(
                     t => t.ReferenceId == escrowOrderId &&
-                         t.Type == WalletTransactionType.PurchaseDebit &&
+                         (t.Type == WalletTransactionType.PurchaseDebit ||
+                          t.Type == WalletTransactionType.DirectGatewayPayment) &&
                          t.Status == TransactionStatus.Success,
                     cancellationToken)
                 ?? throw new BusinessRuleValidationException(

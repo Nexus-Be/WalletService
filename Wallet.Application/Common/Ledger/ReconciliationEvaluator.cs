@@ -170,7 +170,7 @@ public sealed class ReconciliationEvaluator
     {
         var paidStatuses = new[] { "Paid", "Completed", "Delivered" };
         var walletOrders = orders
-            .Where(order => paidStatuses.Contains(order.Status) && order.SubOrders.Count > 0 && order.SubOrders.All(sub => sub.PaymentMethod == "Wallet"))
+            .Where(order => paidStatuses.Contains(order.Status) && order.SubOrders.Count > 0 && order.SubOrders.All(sub => sub.PaymentMethod == "Wallet" || sub.PaymentMethod == "Stripe"))
             .ToList();
         var orderIds = walletOrders.Select(order => order.OrderId).ToList();
         var subOrderIds = walletOrders.SelectMany(order => order.SubOrders.Select(sub => sub.SubOrderId)).ToList();
@@ -195,7 +195,7 @@ public sealed class ReconciliationEvaluator
         foreach (var order in walletOrders)
         {
             var orderTxs = byRef.TryGetValue(order.OrderId, out var list) ? list : new List<WalletTransaction>();
-            var debits = orderTxs.Where(tx => tx.Type == WalletTransactionType.PurchaseDebit).ToList();
+            var debits = orderTxs.Where(tx => tx.Type == WalletTransactionType.PurchaseDebit || tx.Type == WalletTransactionType.DirectGatewayPayment).ToList();
 
             if (wanted.Contains("I2"))
             {

@@ -3,6 +3,7 @@ namespace Wallet.Tests;
 using Wallet.Application.Features.Stripe;
 using Wallet.Application.Features.Checkout.Commands.PayOrderWithWallet;
 using Wallet.Application.Features.Checkout.Commands.CheckoutDirect;
+using Wallet.Application.Features.Checkout.Commands.RefundOrderPayment;
 using Wallet.Application.Interfaces;
 using Wallet.Domain.Entities;
 using Wallet.Domain.Enums;
@@ -384,6 +385,55 @@ public sealed class StripeSettlementTests
                 { UserId = owner }, default));
         Assert.Equal("PAYMENT_CONFLICT", exception.ErrorCode);
         Assert.Empty(context.DirectPaymentOrders);
+    }
+
+    [Fact]
+    public async Task DirectPaid_CreatesOrderEscrow_AndSupportsSubOrderRefundToWallet()
+    {
+        using var context = new TestWalletDbContext(Guid.NewGuid().ToString());
+        var owner = Guid.NewGuid();
+        var wallet = Wallet(owner);
+        var order = new DirectPaymentOrder { Id = Guid.NewGuid(), OrderId = Guid.NewGuid(), Amount = 100000, Status = TopupStatus.Pending };
+        var attempt = new StripePaymentAttempt
+        {
+            Id = Guid.NewGuid(), OwnerId = owner, Purpose = StripePaymentPurpose.DirectOrder,
+            DirectPaymentOrderId = order.Id, Amount = order.Amount,
+            RequestFingerprint = "fingerprint", ProviderIdempotencyKey = "key",
+            CheckoutSessionId = "cs_test_123"
+        };
+        var transaction = new WalletTransaction
+        {
+            Id = Guid.NewGuid(), WalletId = wallet.Id, UserId = owner.ToString(),
+            Type = WalletTransactionType.DirectGatewayPayment, ReferenceId = order.OrderId,
+            Amount = order.Amount, Status = TransactionStatus.Pending
+        };
+        context.Wallets.Add(wallet);
+        context.DirectPaymentOrders.Add(order);
+        context.WalletTransactions.Add(transaction);
+        context.StripePaymentAttempts.Add(attempt);
+        await context.SaveChangesAsync();
+        var (session, intent) = Snapshots(attempt);
+
+        Assert.Equal(StripeSettlementOutcome.Settled, await Apply(context, attempt, session, intent, "evt_direct_escrow"));
+
+        var escrow = Assert.Single(context.OrderEscrows);
+        Assert.Equal(order.OrderId, escrow.OrderId);
+        Assert.Equal(100000m, escrow.OriginalAmount);
+        Assert.Equal(100000m, escrow.RemainingAmount);
+        Assert.Equal(OrderEscrowStatus.Active, escrow.Status);
+
+        var subOrderId = Guid.NewGuid();
+        var refundResult = await new RefundOrderPaymentCommandHandler(context).Handle(
+            new RefundOrderPaymentCommand(owner.ToString(), 40000m, "Buyer cancelled sub-order", order.OrderId)
+            {
+                OrderId = subOrderId,
+                IsSubOrder = true
+            }, default);
+
+        Assert.Equal(40100m, wallet.Balance);
+        Assert.Equal(40100m, refundResult.BalanceAfter);
+        Assert.Equal(60000m, escrow.RemainingAmount);
+        Assert.Equal(OrderEscrowStatus.Active, escrow.Status);
     }
 
     private static Task<StripeSettlementOutcome> Apply(TestWalletDbContext context, StripePaymentAttempt attempt,

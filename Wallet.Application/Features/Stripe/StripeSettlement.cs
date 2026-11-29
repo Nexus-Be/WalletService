@@ -300,6 +300,18 @@ internal static class StripeSettlement
         ledger.Status = TransactionStatus.Success;
         ledger.UpdatedAt = DateTimeOffset.UtcNow;
         attempt.Status = StripePaymentAttemptStatus.Successful;
+        if (!await context.OrderEscrows.AnyAsync(item => item.OrderId == order.OrderId, token))
+        {
+            context.OrderEscrows.Add(new OrderEscrow
+            {
+                Id = Guid.NewGuid(),
+                OrderId = order.OrderId,
+                WalletId = wallet.Id,
+                OriginalAmount = order.Amount,
+                RemainingAmount = order.Amount,
+                Status = OrderEscrowStatus.Active
+            });
+        }
         context.AddAuditLog(AuditAction.DirectPaymentSuccess, nameof(DirectPaymentOrder), order.Id.ToString(),
             newValues: new { order.OrderId, order.Amount, order.Status, AttemptId = attempt.Id },
             userId: wallet.UserId.ToString());

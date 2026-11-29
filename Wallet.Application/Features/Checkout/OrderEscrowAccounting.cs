@@ -25,7 +25,8 @@ internal static class OrderEscrowAccounting
         var payments = await context.WalletTransactions
             .AsNoTracking()
             .Where(item => item.ReferenceId == orderId &&
-                           item.Type == WalletTransactionType.PurchaseDebit &&
+                           (item.Type == WalletTransactionType.PurchaseDebit ||
+                            item.Type == WalletTransactionType.DirectGatewayPayment) &&
                            item.Status == TransactionStatus.Success)
             .ToListAsync(cancellationToken);
 
