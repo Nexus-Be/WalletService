@@ -353,6 +353,22 @@ public sealed class WalletFreezeAndSecurityTests
         var staffAllowed = RoleContext("staff");
         adminOrStaff.OnAuthorization(staffAllowed);
         Assert.Null(staffAllowed.Result);
+
+        var transferAction = typeof(WalletsController).GetMethod(nameof(WalletsController.Transfer));
+        var transferRoleAttr = transferAction?.GetCustomAttribute<RequireRoleAttribute>();
+        Assert.NotNull(transferRoleAttr);
+        var buyerTransferCheck = RoleContext("buyer");
+        transferRoleAttr.OnAuthorization(buyerTransferCheck);
+        Assert.Equal(403, Assert.IsType<ObjectResult>(buyerTransferCheck.Result).StatusCode);
+        var sellerTransferCheck = RoleContext("seller");
+        transferRoleAttr.OnAuthorization(sellerTransferCheck);
+        Assert.Equal(403, Assert.IsType<ObjectResult>(sellerTransferCheck.Result).StatusCode);
+        var adminTransferCheck = RoleContext("admin");
+        transferRoleAttr.OnAuthorization(adminTransferCheck);
+        Assert.Null(adminTransferCheck.Result);
+        var staffTransferCheck = RoleContext("staff");
+        transferRoleAttr.OnAuthorization(staffTransferCheck);
+        Assert.Null(staffTransferCheck.Result);
     }
 
     [Fact]

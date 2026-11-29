@@ -551,7 +551,7 @@ public class WalletOperationsEdgeCaseTests
         var senderProxy = new TransferCaptureSender();
         var httpContext = new DefaultHttpContext();
         httpContext.Request.Headers["x-user-id"] = lowerId.ToString("D");
-        httpContext.Request.Headers["x-user-roles"] = "buyer";
+        httpContext.Request.Headers["x-user-roles"] = "admin";
         var controller = new WalletsController(senderProxy, NullLogger<WalletsController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext }

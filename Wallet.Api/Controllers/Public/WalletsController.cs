@@ -285,9 +285,9 @@ public sealed class WalletsController : ControllerBase
         return NoContent();
     }
 
-    /// <summary>Transfers balance between wallet accounts.</summary>
+    /// <summary>Transfers balance between wallet accounts for administrative operations.</summary>
     [HttpPost("transfers")]
-    [RequireRole]
+    [RequireRole("admin", "staff")]
     [ProducesResponseType(typeof(TransferResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> Transfer(
         [FromBody] TransferCommand command,
