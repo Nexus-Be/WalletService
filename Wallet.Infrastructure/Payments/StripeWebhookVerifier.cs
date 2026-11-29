@@ -15,6 +15,7 @@ public sealed class StripeWebhookVerifier : IStripeWebhookVerifier
     public StripeWebhookVerifier(IConfiguration configuration)
     {
         _secret = configuration["Stripe:WebhookSecret"]
+            ?? configuration["STRIPE_WEBHOOK_SECRET"]
             ?? throw new InvalidOperationException("Stripe webhook signing secret is required.");
         if (!_secret.StartsWith("whsec_", StringComparison.Ordinal) ||
             _secret.Length <= "whsec_".Length || _secret.Any(char.IsWhiteSpace))

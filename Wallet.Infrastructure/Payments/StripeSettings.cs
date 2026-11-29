@@ -31,10 +31,10 @@ public static class StripeSettings
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
-        var secretKey = configuration["Stripe:SecretKey"];
-        var webhookSecret = configuration["Stripe:WebhookSecret"];
-        var successUrl = configuration["Stripe:SuccessUrl"];
-        var cancelUrl = configuration["Stripe:CancelUrl"];
+        var secretKey = configuration["Stripe:SecretKey"] ?? configuration["STRIPE_SECRET_KEY"];
+        var webhookSecret = configuration["Stripe:WebhookSecret"] ?? configuration["STRIPE_WEBHOOK_SECRET"];
+        var successUrl = configuration["Stripe:SuccessUrl"] ?? configuration["STRIPE_SUCCESS_URL"];
+        var cancelUrl = configuration["Stripe:CancelUrl"] ?? configuration["STRIPE_CANCEL_URL"];
 
         var hasSecretKey = !IsBlankOrPlaceholder(secretKey);
         var hasWebhookSecret = !IsBlankOrPlaceholder(webhookSecret);

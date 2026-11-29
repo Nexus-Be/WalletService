@@ -22,8 +22,8 @@ public sealed class StripeCheckoutClient : IStripeCheckoutClient
 
     public StripeCheckoutClient(HttpClient httpClient, IConfiguration configuration)
     {
-        var key = configuration["Stripe:SecretKey"];
-        var webhookSecret = configuration["Stripe:WebhookSecret"];
+        var key = configuration["Stripe:SecretKey"] ?? configuration["STRIPE_SECRET_KEY"];
+        var webhookSecret = configuration["Stripe:WebhookSecret"] ?? configuration["STRIPE_WEBHOOK_SECRET"];
         if (StripeSettings.IsBlankOrPlaceholder(key) && StripeSettings.IsBlankOrPlaceholder(webhookSecret))
         {
             _isConfigured = false;
@@ -36,8 +36,10 @@ public sealed class StripeCheckoutClient : IStripeCheckoutClient
         }
 
         var allowLocalHttp = StripeSettings.IsDevelopment(configuration);
-        _successUrl = StripeSettings.RequireReturnUrl(configuration["Stripe:SuccessUrl"], "Stripe success URL", allowLocalHttp);
-        _cancelUrl = StripeSettings.RequireReturnUrl(configuration["Stripe:CancelUrl"], "Stripe cancel URL", allowLocalHttp);
+        var successUrl = configuration["Stripe:SuccessUrl"] ?? configuration["STRIPE_SUCCESS_URL"];
+        var cancelUrl = configuration["Stripe:CancelUrl"] ?? configuration["STRIPE_CANCEL_URL"];
+        _successUrl = StripeSettings.RequireReturnUrl(successUrl, "Stripe success URL", allowLocalHttp);
+        _cancelUrl = StripeSettings.RequireReturnUrl(cancelUrl, "Stripe cancel URL", allowLocalHttp);
         var stripeHttp = new SystemNetHttpClient(httpClient, maxNetworkRetries: 0);
         // Test hook for an isolated QA stack: point the SDK at a fake Stripe server. Accepted only in Development, never with a live key
         // (a sk_test_ key is already required above), so a production or shared environment cannot be redirected by configuration.
