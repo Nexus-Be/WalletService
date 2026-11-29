@@ -9,12 +9,4 @@
 - [Stripe payment contracts](stripe/payments.md) — top-up, direct checkout and signed webhook contracts.
 - [Stripe top-up recovery](stripe/topup-recovery.md) — history, resume and reconciliation.
 - [Auction deposit holds](holds/auction-deposits.md) — reserve, release, capture, refund and status.
-- [Auction integration request](holds/auction-integration-request.md) — questions and proposed reconciliation for Auction.
-- [Frontend and gateway handover](stripe/api-handover.md) — test-mode integration requirements and remaining gates.
-
-## Supporting documents
-
-- [Service API document template](templates/service-api-doc-template.md) — pre-code contract template.
-- [Idempotency key and retry proposal](proposals/idempotency-key-and-retry.md) — draft only; it is not implemented or approved.
-
-The root [ecosystem API catalog](../../api/README.md) contains proposals for other services. Treat only the WalletService documents above as implementation evidence for this repository.
+- [Order escrow settlement](checkout/order-escrow-settlement.md) and [Order settlement V2](checkout/order-settlement-v2.md) — escrow accounting, subsidies, and payout settlement contracts.

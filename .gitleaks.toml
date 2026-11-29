@@ -11,13 +11,7 @@ id = "generic-api-key"
   regexes = ['''^req-boundary-1$''']
 
   [[rules.allowlists]]
-  description = "Non-secret UUID example in idempotency proposal"
-  condition = "AND"
-  paths = ['''^docs/api/proposals/idempotency-key-and-retry\.md$''']
-  regexes = ['''^8e03978e-40d5-43e8-bc93-6894a57f9324$''']
-
-  [[rules.allowlists]]
   description = "Non-secret Stripe top-up examples"
   condition = "AND"
-  paths = ['''^docs/api/(wallet-payments|stripe/api-handover)\.md$''']
+  paths = ['''^docs/api/wallet-payments\.md$''']
   regexes = ['''^topup-12345678$''']

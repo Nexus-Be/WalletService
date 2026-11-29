@@ -21,7 +21,7 @@ The API listens on port `8008`; local PostgreSQL uses port `5440` (`wallet_db`).
 
 ### Boundaries and deployment caveats
 
-- **Not approved for production or live-money deployment.** Suitable for development and controlled staging/integration testing only. See [production readiness](docs/operations/production-readiness.md) and [root checklist](PRODUCTION_READINESS.md).
+- **Not approved for production or live-money deployment.** Suitable for development and controlled staging/integration testing only. See [production readiness](docs/operations/production-readiness.md).
 - `.NET 8.0` LTS reached end-of-support on **2026-11-10**; upgrade to `.NET 10 LTS` before any production rollout.
 - Stripe integration accepts test-mode credentials (`sk_test_`) and non-live webhooks (`livemode == false`) only.
 - **Release & runtime gates:** `WithdrawalsEnabled`, `AuctionOrderCaptureEnabled` (`ORDER_PAYMENT`), `LegacyCommerceCreditsEnabled`, `LegacyCommerceSettlementEnabled`, and `OrderSettlementV2Enabled` default open in `Development` and disabled elsewhere unless explicitly enabled. `ReleaseFeatures:OrderRefundEnabled`, `RefundFund:Enabled`, and the database toggle `LedgerSettings.Enabled` (`PUT /api/v1/admin/wallets/ledger/shadow`) start **disabled in all environments**.
@@ -70,6 +70,6 @@ dotnet test Wallet.sln -c Release
 - [Reconciliation invariant catalog](docs/RECONCILIATION_CATALOG.md)
 - [API index](docs/api/README.md), [Settlement V2 & subsidies](docs/api/checkout/order-settlement-v2.md), and [cancel order escrow](docs/api/checkout/cancel-order-escrow.md)
 - [Auction deposit contract](docs/api/holds/auction-deposits.md), [Stripe payments](docs/api/stripe/payments.md), and [Stripe top-up recovery](docs/api/stripe/topup-recovery.md)
-- [Persistence model](specs/04_DATA_PERSISTENCE.md), [production readiness checklist](docs/operations/production-readiness.md), and [legacy/branch backlog](PRODUCTION_READINESS.md)
+- [Persistence model](specs/04_DATA_PERSISTENCE.md) and [production readiness checklist](docs/operations/production-readiness.md)
 
 The repository is organized into `Wallet.Domain`, `Wallet.Application`, `Wallet.Infrastructure`, `Wallet.Api`, `Wallet.Tests`, `docs`, `specs`, and `scripts`. All references remain strictly internal to this repository.
