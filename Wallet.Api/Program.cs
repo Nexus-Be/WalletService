@@ -42,6 +42,9 @@ using (var scope = app.Services.CreateScope())
         if (db.Database.IsRelational())
         {
             db.Database.Migrate();
+            var sender = scope.ServiceProvider.GetRequiredService<MediatR.ISender>();
+            await sender.Send(new Wallet.Application.Features.Wallets.Commands.EnsureWallet.EnsureWalletCommand(
+                Wallet.Domain.Entities.PlatformRevenueAccount.UserId));
         }
 
         if (app.Environment.IsDevelopment() && app.Configuration.GetValue("DatabaseInitialization:SeedDemoData", false))
