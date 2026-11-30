@@ -62,9 +62,9 @@ public sealed class OrderSettlementV2Tests
     // ---------------------------------------------------------------- payout
 
     [Fact]
-    public async Task Payout_NormalOrder_ReducesTheOrderEscrowToZero_AndCreditsOnlyTheSeller()
+    public async Task Payout_NormalOrder_ReducesTheOrderEscrowToZero_CreditsSellerAndPlatformRevenue()
     {
-        using var context = new TestWalletDbContext(nameof(Payout_NormalOrder_ReducesTheOrderEscrowToZero_AndCreditsOnlyTheSeller));
+        using var context = new TestWalletDbContext(nameof(Payout_NormalOrder_ReducesTheOrderEscrowToZero_CreditsSellerAndPlatformRevenue));
         var buyer = AddWallet(context, 500_000m);
         var seller = AddWallet(context, 0m);
         var orderId = Guid.NewGuid();
@@ -76,12 +76,18 @@ public sealed class OrderSettlementV2Tests
 
         Assert.False(result.IsReplay);
         Assert.Equal(180_000m, (await context.Wallets.SingleAsync(w => w.Id == seller.Id)).Balance);
+        var platformWallet = await context.Wallets.SingleAsync(w => w.UserId == PlatformRevenueAccount.UserId);
+        Assert.Equal(20_000m, platformWallet.Balance);
         var escrow = await context.OrderEscrows.SingleAsync(e => e.OrderId == orderId);
         Assert.Equal(0m, escrow.RemainingAmount);
         Assert.Equal(OrderEscrowStatus.Settled, escrow.Status);
         var tx = Assert.Single(context.WalletTransactions.Where(t => t.WalletId == seller.Id));
         Assert.Equal(WalletTransactionType.EscrowRelease, tx.Type);
         Assert.Equal(180_000m, tx.Amount);
+        var feeTx = Assert.Single(context.WalletTransactions.Where(t => t.WalletId == platformWallet.Id));
+        Assert.Equal(WalletTransactionType.PlatformFeeCredit, feeTx.Type);
+        Assert.Equal(20_000m, feeTx.Amount);
+        Assert.Equal(subOrderId, feeTx.ReferenceId);
         var row = await context.OrderSettlements.SingleAsync();
         Assert.Equal(20_000m, row.PlatformFeeAmount);
         Assert.Equal(30_000m, row.ShippingAmount);

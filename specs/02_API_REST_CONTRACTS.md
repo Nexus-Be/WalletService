@@ -1,9 +1,9 @@
 # 02 — HỢP ĐỒNG GIAO TIẾP RESTFUL (WALLET SERVICE REST CONTRACTS)
 
-> **Trạng thái triển khai (2026-11-19):** ✅ 100% RESTFUL + CLASSIC CQRS — 71 use case (42 Command, 29 Query; `EnsureWalletCommand` do `GetMyWalletQueryHandler` gọi nội bộ). Controller chỉ inject `ISender`. Bãi bỏ hoàn toàn gRPC, Protobuf, RabbitMQ và MassTransit.
+> **Trạng thái triển khai (2026-11-30):** ✅ 100% RESTFUL + CLASSIC CQRS — 73 use case (43 Command, 30 Query; `EnsureWalletCommand` do `GetMyWalletQueryHandler` gọi nội bộ). Controller chỉ inject `ISender`. Bãi bỏ hoàn toàn gRPC, Protobuf, RabbitMQ và MassTransit.
 > **ĐÓNG BĂNG:** chạy `./scripts/verify-wallet-architecture.sh` trước khi sửa.
 > **Nguồn sự thật:** code (`Wallet.Api/Controllers/Public/`, `Wallet.Application/Features/`).
-> **Cập nhật lần cuối:** 2026-11-19.
+> **Cập nhật lần cuối:** 2026-11-30.
 
 ---
 
@@ -35,6 +35,7 @@
 * Shadow ledger and reconciliation (admin only, read-only for money): `GET ledger/status`, `GET ledger/journal`, `GET ledger/trial-balance`, `PUT ledger/shadow` (`{ enabled, expectedVersion }`, idempotent, 409 `LEDGER_SETTINGS_VERSION_CONFLICT`), `POST ledger/backfill`, `POST reconciliation/runs`, `GET reconciliation/runs`, `GET reconciliation/runs/{id}`, `GET reconciliation/findings`, `GET reconciliation/findings/{id}`, `PATCH reconciliation/findings/{id}` (status plus required note). See `docs/RECONCILIATION_CATALOG.md`.
 * Internal (service key): `GET /api/v1/internal/audit-logs/unsynced`, `POST /api/v1/internal/audit-logs/mark-synced`.
 * `GET /api/v1/admin/wallets/ledger` → `ListWalletLedgerQuery` (admin only); `GET /api/v1/admin/wallets/reconciliation` → `GetWalletReconciliationQuery` (admin only).
+* `GET /api/v1/admin/wallets/platform-revenue` → `GetPlatformRevenueQuery` (admin only; trả số dư ví thu nhập hệ thống `PlatformRevenueAccount` và lịch sử `PlatformFeeCredit` phân trang, lọc `fromDate`/`toDate`/`subOrderId`).
 * `GET /api/v1/admin/wallets/holds` & `GET /api/v1/admin/wallets/{userId:guid}/holds` → `ListAdminHoldsQuery`.
 * `GET /api/v1/admin/wallets/stripe/reconciliation-required` → `ListStripeReconciliationRequiredQuery` (admin only); `POST /api/v1/admin/wallets/stripe/attempts/{attemptId:guid}/resolve` → `ResolveStripeAttemptCommand` (admin only); `POST /api/v1/admin/wallets/stripe/reconcile-pending` → `ReconcilePendingTopupsCommand` (admin only).
 

@@ -14,6 +14,7 @@ using Wallet.Application.Common.Models;
 using Wallet.Application.Features.AdminWallets.Commands.AdjustWalletBalance;
 using Wallet.Application.Features.AdminWallets.Commands.ProcessWithdrawal;
 using Wallet.Application.Features.AdminWallets.Commands.ResolveStripeAttempt;
+using Wallet.Application.Features.AdminWallets.Queries.GetPlatformRevenue;
 using Wallet.Application.Features.AdminWallets.Queries.GetWalletReconciliation;
 using Wallet.Application.Features.AdminWallets.Queries.GetWithdrawalHistory;
 using Wallet.Application.Features.AdminWallets.Queries.ListAdminHolds;
@@ -201,6 +202,21 @@ public sealed class AdminWalletsController : ControllerBase
     {
         if (!this.EnsureAdmin(out var authError)) return authError;
         return Ok(await _sender.Send(new GetTrialBalanceQuery(), cancellationToken));
+    }
+
+    /// <summary>Gets platform fee revenue wallet balance and credited commission transactions. Admin only.</summary>
+    [HttpGet("platform-revenue")]
+    [ProducesResponseType(typeof(PlatformRevenueResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetPlatformRevenue(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        [FromQuery] DateTimeOffset? fromDate = null,
+        [FromQuery] DateTimeOffset? toDate = null,
+        [FromQuery] Guid? subOrderId = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!this.EnsureAdmin(out var authError)) return authError;
+        return Ok(await _sender.Send(new GetPlatformRevenueQuery(page, pageSize, fromDate, toDate, subOrderId), cancellationToken));
     }
 
     /// <summary>The refund fund: whether it is on, its balance, its caps and what it paid today. Admin only.</summary>

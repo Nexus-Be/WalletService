@@ -171,14 +171,39 @@ internal sealed class SettleOrderPayoutCommandHandler : IRequestHandler<SettleOr
         }
 
         var credit = request.SellerReceiveAmount;
+        var shouldCreditPlatformFee = request.PlatformFeeAmount > 0m && sellerId != PlatformRevenueAccount.UserId;
         WalletAccount? wallet = null;
-        Guid walletId;
+        WalletAccount? platformWallet = null;
+
+        if (shouldCreditPlatformFee)
+        {
+            // Lock both user wallets in ascending UserId order to prevent deadlocks when concurrent payouts run.
+            if (sellerId.CompareTo(PlatformRevenueAccount.UserId) < 0)
+            {
+                wallet = await _context.LockOrEnsureWalletByUserIdAsync(sellerId, cancellationToken);
+                platformWallet = await _context.LockOrEnsureWalletByUserIdAsync(PlatformRevenueAccount.UserId, cancellationToken);
+            }
+            else
+            {
+                platformWallet = await _context.LockOrEnsureWalletByUserIdAsync(PlatformRevenueAccount.UserId, cancellationToken);
+                wallet = await _context.LockOrEnsureWalletByUserIdAsync(sellerId, cancellationToken);
+            }
+        }
+        else
+        {
+            wallet = credit > 0m
+                ? await _context.LockOrEnsureWalletByUserIdAsync(sellerId, cancellationToken)
+                : await _context.LockWalletByUserIdAsync(sellerId, cancellationToken)
+                  ?? await _context.LockOrEnsureWalletByUserIdAsync(sellerId, cancellationToken);
+        }
+
+        Guid walletId = wallet.Id;
         WalletTransaction? releaseTransaction = null;
         WalletTransaction? subsidyTransaction = null;
+        WalletTransaction? platformFeeTransaction = null;
+
         if (credit > 0m)
         {
-            wallet = await _context.LockOrEnsureWalletByUserIdAsync(sellerId, cancellationToken);
-            walletId = wallet.Id;
             var escrowPart = credit - request.SubsidyAmount;
             if (escrowPart > 0m)
             {
@@ -206,12 +231,15 @@ internal sealed class SettleOrderPayoutCommandHandler : IRequestHandler<SettleOr
                 subsidyTransaction = StageCredit(wallet, WalletTransactionType.PlatformSubsidyCredit, request.SubsidyAmount, request.SubOrderId, "Platform-funded voucher subsidy paid to seller", subsidyAt);
             }
         }
-        else
+
+        if (platformWallet is not null && request.PlatformFeeAmount > 0m)
         {
-            // Nothing to pay the seller (the whole amount is fee or shipping): the allocation is still recorded, against the seller's wallet if it exists.
-            wallet = await _context.LockWalletByUserIdAsync(sellerId, cancellationToken)
-                ?? await _context.LockOrEnsureWalletByUserIdAsync(sellerId, cancellationToken);
-            walletId = wallet.Id;
+            platformFeeTransaction = StageCredit(
+                platformWallet,
+                WalletTransactionType.PlatformFeeCredit,
+                request.PlatformFeeAmount,
+                request.SubOrderId,
+                "Platform fee credited from sub-order settlement");
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -289,7 +317,8 @@ internal sealed class SettleOrderPayoutCommandHandler : IRequestHandler<SettleOr
                 OrderEscrowRemaining = orderEscrow?.RemainingAmount,
                 DepositEscrowRemaining = depositEscrows.Count == 0 ? (decimal?)null : depositEscrows.Sum(item => item.RemainingAmount),
                 EscrowReleaseTransactionId = releaseTransaction?.Id,
-                SubsidyTransactionId = subsidyTransaction?.Id
+                SubsidyTransactionId = subsidyTransaction?.Id,
+                PlatformFeeTransactionId = platformFeeTransaction?.Id
             },
             userId: sellerId.ToString());
 

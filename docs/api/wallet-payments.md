@@ -77,6 +77,7 @@ Admin routes require an authorized `x-user-roles` value (`admin` or `staff`, wit
 | `POST` | `/api/v1/admin/wallets/{userId}/adjustments` | `admin` only (`403` for `staff`) | Manually adjusts wallet balance (`200`) |
 | `GET` | `/api/v1/admin/wallets/ledger` | `admin` only | Reads a paginated, filtered transaction report |
 | `GET` | `/api/v1/admin/wallets/reconciliation` | `admin` only | Compares wallet balances with latest successful transaction snapshots |
+| `GET` | `/api/v1/admin/wallets/platform-revenue` | `admin` only | Returns platform revenue system wallet balance and paginated `PlatformFeeCredit` commission history (`fromDate`, `toDate`, `subOrderId`) |
 | `GET` | `/api/v1/admin/wallets/holds` | `admin` or `staff` | Paginated auction holds across wallets |
 | `GET` | `/api/v1/admin/wallets/{userId}/holds` | `admin` or `staff` | Paginated auction holds for a user wallet |
 | `GET` | `/api/v1/admin/wallets/stripe/reconciliation-required` | `admin` only | Lists Stripe payment attempts requiring manual reconciliation |

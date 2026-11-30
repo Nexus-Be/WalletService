@@ -13,7 +13,8 @@ One call pays one sub-order (or one auction order) completely and atomically.
 | `parentOrderId`, `subOrderId` | Escrow key and payout key. For an auction order both are the auction order id |
 | `sellerId` | Seller user id |
 | `sellerReceiveAmount` | Total credited to the seller |
-| `platformFeeAmount`, `shippingAmount` | Allocated in the settlement record. They change no wallet balance |
+| `platformFeeAmount` | Credited to the system platform revenue wallet (`PlatformRevenueAccount`, `PlatformFeeCredit`, `ReferenceId = subOrderId`) when `> 0` |
+| `shippingAmount` | Allocated in the settlement record as shipping pass-through |
 | `subsidyAmount` | Platform-funded part of a voucher discount, paid from the reserved budget (must be reserved first) |
 | `orderEscrowAmount`, `depositEscrowAmount` | What leaves each escrow |
 | `payloadVersion` | Version of the payload shape (part of the fingerprint) |
@@ -22,7 +23,8 @@ Identity (otherwise 400 `SETTLEMENT_IDENTITY_INVALID`):
 `orderEscrowAmount + depositEscrowAmount + subsidyAmount = sellerReceiveAmount + platformFeeAmount + shippingAmount`.
 
 The seller credit is an `EscrowRelease` transaction for `sellerReceiveAmount - subsidyAmount` plus a `PlatformSubsidyCredit`
-transaction for `subsidyAmount`. Both reference the sub-order id.
+transaction for `subsidyAmount`. When `platformFeeAmount > 0`, `PlatformRevenueAccount` (`f0f0f0f0-0000-0000-0000-000000000002`) is credited
+with a `PlatformFeeCredit` transaction for `platformFeeAmount`. All reference the sub-order id.
 
 Idempotency: key is (`businessType`, `parentOrderId`, `subOrderId`). Same key and same payload fingerprint returns the first result with
 `isReplay = true` and moves no money. Same key with a different payload, or the same sub-order under another parent order, returns 409
