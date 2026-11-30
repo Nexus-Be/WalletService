@@ -34,6 +34,7 @@
 * `POST /api/v1/admin/wallets/{userId:guid}/adjustments` → `AdjustWalletBalanceCommand` (admin-only `EnsureAdmin`).
 * Shadow ledger and reconciliation (admin only, read-only for money): `GET ledger/status`, `GET ledger/journal`, `GET ledger/trial-balance`, `PUT ledger/shadow` (`{ enabled, expectedVersion }`, idempotent, 409 `LEDGER_SETTINGS_VERSION_CONFLICT`), `POST ledger/backfill`, `POST reconciliation/runs`, `GET reconciliation/runs`, `GET reconciliation/runs/{id}`, `GET reconciliation/findings`, `GET reconciliation/findings/{id}`, `PATCH reconciliation/findings/{id}` (status plus required note). See `docs/RECONCILIATION_CATALOG.md`.
 * Internal (service key): `GET /api/v1/internal/audit-logs/unsynced`, `POST /api/v1/internal/audit-logs/mark-synced`.
+* `GET /api/v1/admin/wallets/ledger/cash-flow` → `GetOrderCashFlowQuery` (admin only), see [order cash flow](../docs/api/Ledger/GET_ADMIN_WALLETS_LEDGER_CASH_FLOW.md).
 * `GET /api/v1/admin/wallets/ledger` → `ListWalletLedgerQuery` (admin only); `GET /api/v1/admin/wallets/reconciliation` → `GetWalletReconciliationQuery` (admin only).
 * `GET /api/v1/admin/wallets/platform-revenue` → `GetPlatformRevenueQuery` (admin only; trả số dư ví thu nhập hệ thống `PlatformRevenueAccount` và lịch sử `PlatformFeeCredit` phân trang, lọc `fromDate`/`toDate`/`subOrderId`).
 * `GET /api/v1/admin/wallets/holds` & `GET /api/v1/admin/wallets/{userId:guid}/holds` → `ListAdminHoldsQuery`.

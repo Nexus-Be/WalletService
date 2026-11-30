@@ -12,11 +12,11 @@ grep -q 'Include="MediatR"' Wallet.Application/Wallet.Application.csproj \
   || fail "Wallet.Application.csproj lost the MediatR package reference."
 
 handlers=$(find Wallet.Application/Features -name '*Handler.cs' 2>/dev/null | wc -l | tr -d ' ')
-[ "$handlers" = "73" ] || fail "Expected 73 handlers under Wallet.Application/Features, found $handlers."
+[ "$handlers" = "74" ] || fail "Expected 74 handlers under Wallet.Application/Features, found $handlers."
 commands=$(find Wallet.Application/Features -path '*/Commands/*' -name '*Handler.cs' 2>/dev/null | wc -l | tr -d ' ')
 queries=$(find Wallet.Application/Features -path '*/Queries/*' -name '*Handler.cs' 2>/dev/null | wc -l | tr -d ' ')
 [ "$commands" = "43" ] || fail "Expected 43 command handlers, found $commands."
-[ "$queries" = "30" ] || fail "Expected 30 query handlers, found $queries."
+[ "$queries" = "31" ] || fail "Expected 31 query handlers, found $queries."
 
 if grep -rInE "interface I(Wallet|AdminWallet|Topup|Checkout|Transfer|Withdrawal|VnPayCallback)Service\b" \
     --include='*.cs' Wallet.Application Wallet.Api >/dev/null 2>&1; then
@@ -40,6 +40,6 @@ for controller in \
 done
 
 if [ "$failed" -eq 0 ]; then
-  echo "OK: Wallet CQRS architecture is intact (73 handlers, 2 controllers, MediatR wired)."
+  echo "OK: Wallet CQRS architecture is intact (74 handlers, 2 controllers, MediatR wired)."
 fi
 exit "$failed"

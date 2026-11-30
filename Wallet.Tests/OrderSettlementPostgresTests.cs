@@ -7,6 +7,7 @@ using Wallet.Application.Features.Checkout.Commands.CancelOrderEscrow;
 using Wallet.Application.Features.Checkout.Commands.PayOrderWithWallet;
 using Wallet.Application.Features.Checkout.Commands.RefundOrderPayment;
 using Wallet.Application.Features.Holds.Commands.CaptureHold;
+using Wallet.Application.Features.Ledger.Queries.GetOrderCashFlow;
 using Wallet.Application.Features.Holds.Commands.CreateHold;
 using Wallet.Application.Features.Holds.Commands.RefundCapturedHold;
 using Wallet.Application.Features.RefundFund.Commands.DepositRefundFund;
@@ -29,6 +30,49 @@ using Xunit;
 [Collection(PostgresTestCollection.Name)]
 public sealed class OrderSettlementPostgresTests
 {
+    [DisposablePostgresFact]
+    public async Task CashFlow_TracksTenThousandFromEscrowToSettlementWithoutDoubleCountingReplay()
+    {
+        var (options, buyerId, sellerId) = await Setup(buyerBalance: 10000m);
+        var orderId = Guid.NewGuid();
+        var subOrderId = Guid.NewGuid();
+        var from = DateTimeOffset.UtcNow.AddDays(-1);
+        var to = from.AddDays(3);
+        await using var before = new WalletDbContext(options);
+        var baseline = await new GetOrderCashFlowQueryHandler(before).Handle(new(from, to, "day"), default);
+        await Pay(options, buyerId, orderId, 10000m);
+
+        await using (var pending = new WalletDbContext(options))
+        {
+            var report = await new GetOrderCashFlowQueryHandler(pending).Handle(new(from, to, "day"), default);
+            Assert.Equal(10000m, report.OrderEscrowBalance - baseline.OrderEscrowBalance);
+            Assert.Equal(10000m, report.Totals.BuyerReceipts - baseline.Totals.BuyerReceipts);
+            Assert.Equal(baseline.Totals.TotalExpense, report.Totals.TotalExpense);
+        }
+
+        var command = new SettleOrderPayoutCommand("OrderPayout", orderId, subOrderId, sellerId.ToString(),
+            7000m, 1000m, 2000m, 0m, 10000m, 0m);
+        await using (var settlement = new WalletDbContext(options))
+            Assert.False((await new SettleOrderPayoutCommandHandler(settlement).Handle(command, default)).IsReplay);
+        await using (var replay = new WalletDbContext(options))
+            Assert.True((await new SettleOrderPayoutCommandHandler(replay).Handle(command, default)).IsReplay);
+
+        await using var settled = new WalletDbContext(options);
+        var result = await new GetOrderCashFlowQueryHandler(settled).Handle(new(from, to, "quarter", PageSize: 2), default);
+        Assert.Equal(baseline.OrderEscrowBalance, result.OrderEscrowBalance);
+        Assert.Equal(10000m, result.Totals.BuyerReceipts - baseline.Totals.BuyerReceipts);
+        Assert.Equal(7000m, result.Totals.SellerCredits - baseline.Totals.SellerCredits);
+        Assert.Equal(1000m, result.Totals.PlatformFees - baseline.Totals.PlatformFees);
+        Assert.Equal(2000m, result.Totals.SimulatedShipping - baseline.Totals.SimulatedShipping);
+        Assert.Equal(9000m, result.Totals.TotalExpense - baseline.Totals.TotalExpense);
+        Assert.Equal(4, result.Entries.Pagination.TotalCount - baseline.Entries.Pagination.TotalCount);
+        Assert.Equal(2, result.Entries.Items.Count);
+        var detailed = await new GetOrderCashFlowQueryHandler(settled).Handle(new(from, to, "day", PageSize: 100), default);
+        var allocation = Assert.Single(detailed.Entries.Items, item => item.Kind == "OrderAllocation" && item.SubOrderId == subOrderId);
+        Assert.Equal(10000m, allocation.EscrowBefore);
+        Assert.Equal(0m, allocation.EscrowAfter);
+    }
+
     [DisposablePostgresFact]
     public async Task ConcurrentIdenticalPayouts_CreditTheSellerOnce()
     {

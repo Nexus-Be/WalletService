@@ -33,6 +33,7 @@ using Wallet.Application.Features.Ledger.Commands.RunReconciliation;
 using Wallet.Application.Features.Ledger.Commands.SetShadowLedger;
 using Wallet.Application.Features.Ledger.Commands.UpdateReconciliationFinding;
 using Wallet.Application.Features.Ledger.Queries.GetLedgerStatus;
+using Wallet.Application.Features.Ledger.Queries.GetOrderCashFlow;
 using Wallet.Application.Features.Ledger.Queries.GetReconciliationFinding;
 using Wallet.Application.Features.Ledger.Queries.GetReconciliationRun;
 using Wallet.Application.Features.Ledger.Queries.GetTrialBalance;
@@ -202,6 +203,16 @@ public sealed class AdminWalletsController : ControllerBase
     {
         if (!this.EnsureAdmin(out var authError)) return authError;
         return Ok(await _sender.Send(new GetTrialBalanceQuery(), cancellationToken));
+    }
+
+    /// <summary>Reports order cash flow, ledger entries and current escrow balance.</summary>
+    [HttpGet("ledger/cash-flow")]
+    [ProducesResponseType(typeof(OrderCashFlowResult), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetOrderCashFlow(
+        [FromQuery] GetOrderCashFlowQuery query, CancellationToken cancellationToken)
+    {
+        if (!this.EnsureAdmin(out var authError)) return authError;
+        return Ok(await _sender.Send(query, cancellationToken));
     }
 
     /// <summary>Gets platform fee revenue wallet balance and credited commission transactions. Admin only.</summary>
