@@ -21,5 +21,5 @@ public sealed record CashFlowEntry(
     decimal? EscrowBefore, decimal? EscrowAfter);
 
 public sealed record OrderCashFlowResult(
-    decimal OrderEscrowBalance, decimal? PlatformWalletBalance, CashFlowAmounts Totals, IReadOnlyList<CashFlowPoint> Points,
+    decimal OrderEscrowBalance, decimal? PlatformWalletBalance, decimal PlatformNetRevenueBalance, CashFlowAmounts Totals, IReadOnlyList<CashFlowPoint> Points,
     PagedData<CashFlowEntry> Entries);

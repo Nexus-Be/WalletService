@@ -64,3 +64,5 @@ Wallet never releases them by itself: Commerce releases the ones whose sub-order
 
 Limits: `perOrderCap <= dailyLimit <= totalLimit`; reserved plus used never exceeds the total limit (also enforced by a database check).
 With no approved budget no subsidy can be reserved.
+
+For an OrderPayout, a platform voucher can settle without a budget reservation. Existing reservations are validated and consumed when present. The admin order cash flow response includes platformNetRevenueBalance, the all-time platform fee credits less committed subsidy allocations, which may be negative. The persisted payment wallet continues to use its existing balance constraints.

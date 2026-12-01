@@ -74,6 +74,34 @@ public sealed class OrderSettlementPostgresTests
     }
 
     [DisposablePostgresFact]
+    public async Task CashFlow_ReportsNegativePlatformRevenue_WhenTheVoucherExceedsTheFee()
+    {
+        var (options, buyerId, sellerId) = await Setup(buyerBalance: 8000m);
+        var now = DateTimeOffset.UtcNow;
+        var query = new GetOrderCashFlowQuery(now.AddDays(-1), now.AddDays(1));
+        await using var before = new WalletDbContext(options);
+        var baseline = await new GetOrderCashFlowQueryHandler(before).Handle(query, default);
+        var subsidy = Math.Max(baseline.PlatformNetRevenueBalance, 0m) + 2000m;
+        var sellerCredit = 5000m + subsidy;
+        var orderId = Guid.NewGuid();
+        await Pay(options, buyerId, orderId, 8000m);
+        var command = new SettleOrderPayoutCommand("OrderPayout", orderId, Guid.NewGuid(), sellerId.ToString(),
+            sellerCredit, 1000m, 2000m, subsidy, 8000m, 0m);
+        await using (var db = new WalletDbContext(options))
+            await new SettleOrderPayoutCommandHandler(db).Handle(command, default);
+
+        await using var settled = new WalletDbContext(options);
+        var report = await new GetOrderCashFlowQueryHandler(settled).Handle(query, default);
+
+        Assert.True(report.PlatformNetRevenueBalance < 0m);
+        Assert.Equal(1000m - subsidy, report.PlatformNetRevenueBalance - baseline.PlatformNetRevenueBalance);
+        Assert.Equal(1000m, report.PlatformWalletBalance.GetValueOrDefault() - baseline.PlatformWalletBalance.GetValueOrDefault());
+        Assert.Equal(subsidy, report.Totals.VoucherFunding - baseline.Totals.VoucherFunding);
+        Assert.Equal(sellerCredit, report.Totals.SellerCredits - baseline.Totals.SellerCredits);
+        Assert.Equal(baseline.OrderEscrowBalance, report.OrderEscrowBalance);
+    }
+
+    [DisposablePostgresFact]
     public async Task ConcurrentIdenticalPayouts_CreditTheSellerOnce()
     {
         var (options, buyerId, sellerId) = await Setup(buyerBalance: 500_000m);

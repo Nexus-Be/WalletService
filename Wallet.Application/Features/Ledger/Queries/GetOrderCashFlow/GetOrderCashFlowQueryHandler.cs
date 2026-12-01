@@ -105,7 +105,7 @@ internal sealed class GetOrderCashFlowQueryHandler(IWalletDbContext context)
                 Day = request.Bucket == "day" ? e.CreatedAt.UtcDateTime.AddHours(7).Day : 1,
                 e.Type
             })
-            .Select(g => new { g.Key, Amount = g.Sum(e => e.Type == -1 ? e.Shipping : e.Amount) })
+            .Select(g => new { g.Key, Amount = g.Sum(e => e.Type == -1 ? e.Shipping : e.Amount), Voucher = g.Sum(e => e.Voucher) })
             .ToListAsync(ct);
 
         var groups = aggregates.ToLookup(e => StartOfPeriod(new DateTime(e.Key.Year, e.Key.Month, e.Key.Day), request.Bucket));
@@ -113,11 +113,11 @@ internal sealed class GetOrderCashFlowQueryHandler(IWalletDbContext context)
         {
             var values = groups[period].ToLookup(e => e.Key.Type, e => e.Amount);
             decimal Sum(WalletTransactionType type) => values[(int)type].Sum();
-            var voucher = Sum(WalletTransactionType.PlatformSubsidyCredit);
+            var voucher = groups[period].Sum(e => e.Voucher);
             return new CashFlowPoint(period, new CashFlowAmounts(
                 Sum(WalletTransactionType.PurchaseDebit) + Sum(WalletTransactionType.DirectGatewayPayment)
                     + Sum(WalletTransactionType.OrderPaymentAdjustmentDebit),
-                Sum(WalletTransactionType.EscrowRelease) + voucher,
+                Sum(WalletTransactionType.EscrowRelease) + Sum(WalletTransactionType.PlatformSubsidyCredit),
                 Sum(WalletTransactionType.OrderPaymentAdjustmentRefund) + Sum(WalletTransactionType.EscrowCancellationRefund)
                     + Sum(WalletTransactionType.RefundCredit) + Sum(WalletTransactionType.RefundFundRefund),
                 Sum(WalletTransactionType.PlatformFeeCredit), values[-1].Sum(), voucher));
@@ -130,7 +130,12 @@ internal sealed class GetOrderCashFlowQueryHandler(IWalletDbContext context)
         var balance = await context.OrderEscrows.AsNoTracking()
             .SumAsync(e => (decimal?)e.RemainingAmount, ct) ?? 0m;
         var platformBalance = await platformWallet.Select(w => (decimal?)w.Balance).FirstOrDefaultAsync(ct);
-        return new OrderCashFlowResult(balance, platformBalance, totals, points,
+        var platformNetRevenueBalance = await transactions
+            .Where(t => t.Type == WalletTransactionType.PlatformFeeCredit)
+            .Select(t => (decimal?)t.Amount)
+            .Concat(context.OrderSettlements.AsNoTracking().Select(s => (decimal?)-s.SubsidyAmount))
+            .SumAsync(ct) ?? 0m;
+        return new OrderCashFlowResult(balance, platformBalance, platformNetRevenueBalance, totals, points,
             new PagedData<CashFlowEntry>(entries, PaginationMetadata.Create(page, pageSize, count)));
     }
 

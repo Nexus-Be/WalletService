@@ -154,7 +154,9 @@ internal sealed class SettleOrderPayoutCommandHandler : IRequestHandler<SettleOr
         if (request.SubsidyAmount > 0m)
         {
             reservation = await _context.PlatformSubsidyReservations.FirstOrDefaultAsync(item => item.SubOrderId == request.SubOrderId, cancellationToken);
-            if (reservation is null || reservation.Status != SubsidyReservationStatus.Held || reservation.Amount != request.SubsidyAmount)
+            if ((reservation is null && request.BusinessType != "OrderPayout") ||
+                (reservation is not null && (reservation.Status != SubsidyReservationStatus.Held ||
+                    reservation.Amount != request.SubsidyAmount || reservation.OrderId != request.ParentOrderId)))
             {
                 throw new BusinessRuleValidationException(
                     "SUBSIDY_NOT_RESERVED",
@@ -162,11 +164,14 @@ internal sealed class SettleOrderPayoutCommandHandler : IRequestHandler<SettleOr
                     409);
             }
 
-            budget = await _context.LockSubsidyBudgetAsync(reservation.BudgetId, cancellationToken)
-                ?? throw new InvalidOperationException("The subsidy budget of a reservation was not found.");
-            if (budget.ReservedAmount < reservation.Amount)
+            if (reservation is not null)
             {
-                throw new InvalidOperationException("The subsidy budget reserved total is smaller than one of its reservations.");
+                budget = await _context.LockSubsidyBudgetAsync(reservation.BudgetId, cancellationToken)
+                    ?? throw new InvalidOperationException("The subsidy budget of a reservation was not found.");
+                if (budget.ReservedAmount < reservation.Amount)
+                {
+                    throw new InvalidOperationException("The subsidy budget reserved total is smaller than one of its reservations.");
+                }
             }
         }
 
@@ -204,20 +209,21 @@ internal sealed class SettleOrderPayoutCommandHandler : IRequestHandler<SettleOr
 
         if (credit > 0m)
         {
-            var escrowPart = credit - request.SubsidyAmount;
+            var sellerSubsidy = Math.Min(credit, request.SubsidyAmount);
+            var escrowPart = credit - sellerSubsidy;
             if (escrowPart > 0m)
             {
                 releaseTransaction = StageCredit(wallet, WalletTransactionType.EscrowRelease, escrowPart, request.SubOrderId, "Sub-order payout released to seller");
                 // The shadow ledger posts one entry per save against one counter account (the first transaction type decides). The subsidy
                 // belongs to a different account (PLATFORM_SUBSIDY) than the escrow release (ORDER_ESCROW), so it is saved on its own. Both
                 // saves are inside the same database transaction: they still commit or roll back together.
-                if (request.SubsidyAmount > 0m)
+                if (sellerSubsidy > 0m)
                 {
                     await _context.SaveChangesAsync(cancellationToken);
                 }
             }
 
-            if (request.SubsidyAmount > 0m)
+            if (sellerSubsidy > 0m)
             {
                 DateTimeOffset? subsidyAt = null;
                 if (releaseTransaction is not null)
@@ -228,7 +234,7 @@ internal sealed class SettleOrderPayoutCommandHandler : IRequestHandler<SettleOr
                         subsidyAt = releaseTransaction.CreatedAt.AddMicroseconds(10);
                 }
 
-                subsidyTransaction = StageCredit(wallet, WalletTransactionType.PlatformSubsidyCredit, request.SubsidyAmount, request.SubOrderId, "Platform-funded voucher subsidy paid to seller", subsidyAt);
+                subsidyTransaction = StageCredit(wallet, WalletTransactionType.PlatformSubsidyCredit, sellerSubsidy, request.SubOrderId, "Platform-funded voucher subsidy paid to seller", subsidyAt);
             }
         }
 
@@ -356,7 +362,7 @@ internal sealed class SettleOrderPayoutCommandHandler : IRequestHandler<SettleOr
             throw new BusinessRuleValidationException("SETTLEMENT_INVALID", "An order payout cannot use a deposit escrow.", 400);
         }
 
-        if (request.SubsidyAmount > request.SellerReceiveAmount)
+        if (request.BusinessType != "OrderPayout" && request.SubsidyAmount > request.SellerReceiveAmount)
         {
             throw new BusinessRuleValidationException("SETTLEMENT_INVALID", "The subsidy cannot exceed the amount paid to the seller.", 400);
         }

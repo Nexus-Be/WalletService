@@ -361,19 +361,22 @@ public sealed class OrderSettlementV2Tests
     }
 
     [Fact]
-    public async Task Payout_WithASubsidyThatWasNeverReserved_IsRefused_AndPaysNothing()
+    public async Task OrderPayout_WithoutASubsidyBudget_PaysSellerOnce()
     {
-        using var context = new TestWalletDbContext(nameof(Payout_WithASubsidyThatWasNeverReserved_IsRefused_AndPaysNothing));
+        using var context = new TestWalletDbContext(nameof(OrderPayout_WithoutASubsidyBudget_PaysSellerOnce));
         var buyer = AddWallet(context, 500_000m);
         var seller = AddWallet(context, 0m);
         var orderId = Guid.NewGuid();
         await PayAsync(context, buyer, orderId, 220_000m);
+        var payout = Payout(orderId, Guid.NewGuid(), seller, 200_000m, 0m, 30_000m, 10_000m, 220_000m);
 
-        var code = await ErrorCodeAsync(() => SettleAsync(context, Payout(orderId, Guid.NewGuid(), seller, 200_000m, 0m, 30_000m, 10_000m, 220_000m)));
+        await SettleAsync(context, payout);
+        await SettleAsync(context, payout);
 
-        Assert.Equal("SUBSIDY_NOT_RESERVED", code);
-        Assert.Equal(0m, (await context.Wallets.SingleAsync(w => w.Id == seller.Id)).Balance);
-        Assert.Equal(220_000m, (await context.OrderEscrows.SingleAsync(e => e.OrderId == orderId)).RemainingAmount);
+        Assert.Equal(200_000m, (await context.Wallets.SingleAsync(w => w.Id == seller.Id)).Balance);
+        Assert.Equal(0m, (await context.OrderEscrows.SingleAsync(e => e.OrderId == orderId)).RemainingAmount);
+        Assert.Empty(context.PlatformSubsidyReservations);
+        Assert.Equal(10_000m, (await context.OrderSettlements.SingleAsync()).SubsidyAmount);
     }
 
     [Fact]
