@@ -26,6 +26,7 @@
 * `POST /api/v1/wallets/stripe/webhooks` → `ProcessStripeWebhookCommand` → `ProcessStripeWebhookCommandHandler` (anonymous; xác minh `Stripe-Signature`, body nguyên bản).
 
 ### 1.2. Quản trị (`AdminWalletsController` — `/api/v1/admin/wallets`)
+* `GET /api/v1/admin/wallets/ledger/cash-flow` báo cáo số tiền hệ thống đang giữ, tiền thanh toán gồm cọc đã chuyển vào giữ hộ, phân bổ quyết toán và lệnh rút đã chuyển thành công.
 * `GET /api/v1/admin/wallets` → `ListAdminWalletsQuery` (phân trang, lọc `status`/`userId`/`search`).
 * `GET /api/v1/admin/wallets/{userId:guid}` → `GetMyWalletQuery`.
 * `POST /api/v1/admin/wallets/{userId:guid}/freeze` → `FreezeWalletCommand`; `POST /api/v1/admin/wallets/{userId:guid}/unfreeze` → `UnfreezeWalletCommand`.

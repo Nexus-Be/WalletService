@@ -22,6 +22,14 @@ may lack fee credits; allocation alone never counts as fee received. COD is trac
 Internal fee credits do not increase gross receipts. Voucher funding is included in seller payouts
 and shown separately for net platform earnings.
 
+Auction receipts include the captured deposit applied to the same order. `depositAmount`
+and `additionalPaymentAmount` split the receipt. Deposits still locked in buyer wallets
+are excluded. Settlement entries split released funds into seller, platform and GHN.
+`SellerWithdrawal` is emitted once per completed withdrawal at its confirmation time,
+using the net bank transfer. `custodyBalance` includes wallet balances, remaining order and
+captured deposit escrow, and approved or processing withdrawals still awaiting confirmation.
+`sellerWithdrawals` is separate from platform expenses and revenue.
+
 ## Errors
 
 400 for invalid pagination, bucket, date order or excessive series length. 401 for missing

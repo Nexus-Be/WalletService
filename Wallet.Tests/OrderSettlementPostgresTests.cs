@@ -65,12 +65,58 @@ public sealed class OrderSettlementPostgresTests
         Assert.Equal(1000m, result.Totals.PlatformFees - baseline.Totals.PlatformFees);
         Assert.Equal(2000m, result.Totals.SimulatedShipping - baseline.Totals.SimulatedShipping);
         Assert.Equal(9000m, result.Totals.TotalExpense - baseline.Totals.TotalExpense);
-        Assert.Equal(4, result.Entries.Pagination.TotalCount - baseline.Entries.Pagination.TotalCount);
+        Assert.Equal(2, result.Entries.Pagination.TotalCount - baseline.Entries.Pagination.TotalCount);
         Assert.Equal(2, result.Entries.Items.Count);
         var detailed = await new GetOrderCashFlowQueryHandler(settled).Handle(new(from, to, "day", PageSize: 100), default);
         var allocation = Assert.Single(detailed.Entries.Items, item => item.Kind == "OrderAllocation" && item.SubOrderId == subOrderId);
         Assert.Equal(10000m, allocation.EscrowBefore);
         Assert.Equal(0m, allocation.EscrowAfter);
+    }
+
+    [DisposablePostgresFact]
+    public async Task CashFlow_CombinesAuctionDepositAndPaymentAndCountsOnlyCompletedWithdrawals()
+    {
+        var (options, buyerId, sellerId) = await Setup(buyerBalance: 300_000m);
+        var orderId = Guid.NewGuid();
+        await CaptureDeposit(options, buyerId, orderId, 40_000m);
+        await Pay(options, buyerId, orderId, 162_060.50m);
+        var query = new GetOrderCashFlowQuery(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1), PageSize: 100);
+        await using var db = new WalletDbContext(options);
+        var report = new GetOrderCashFlowQueryHandler(db);
+        var receipt = Assert.Single((await report.Handle(query, default)).Entries.Items,
+            item => item.OrderId == orderId && item.Kind == "PurchaseDebit");
+        Assert.Equal(202_060.50m, receipt.Amount);
+        Assert.Equal(40_000m, receipt.DepositAmount);
+        Assert.Equal(162_060.50m, receipt.AdditionalPaymentAmount);
+        Assert.Equal(202_060.50m, receipt.EscrowAfter);
+
+        await new SettleOrderPayoutCommandHandler(db).Handle(new SettleOrderPayoutCommand(
+            "AuctionPayout", orderId, orderId, sellerId.ToString(),
+            191_900m, 10_100m, 60.50m, 0m, 162_060.50m, 40_000m), default);
+        var settled = await report.Handle(query, default);
+        var allocation = Assert.Single(settled.Entries.Items, item => item.OrderId == orderId && item.Kind == "OrderAllocation");
+        Assert.Equal(202_060.50m, allocation.EscrowBefore);
+        Assert.Equal(0m, allocation.EscrowAfter);
+
+        var seller = await db.Wallets.SingleAsync(w => w.UserId == sellerId);
+        seller.Deduct(1000m);
+        var withdrawal = new WithdrawalRequest
+        {
+            Id = Guid.NewGuid(), WalletId = seller.Id, Amount = 1000m, NetAmount = 1000m, Status = WithdrawalStatus.Approved,
+            BankName = "Test", BankAccountNumber = "000", BankAccountHolder = "Test"
+        };
+        db.WithdrawalRequests.Add(withdrawal);
+        await db.SaveChangesAsync();
+        var pending = await report.Handle(query, default);
+        Assert.Equal(settled.CustodyBalance, pending.CustodyBalance);
+        Assert.DoesNotContain(pending.Entries.Items, item => item.Id == withdrawal.Id);
+        withdrawal.Status = WithdrawalStatus.Completed;
+        withdrawal.CompletedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        var completed = await report.Handle(query, default);
+        Assert.Equal(pending.CustodyBalance - 1000m, completed.CustodyBalance);
+        Assert.Equal(pending.Totals.SellerWithdrawals + 1000m, completed.Totals.SellerWithdrawals);
+        Assert.Equal("SellerWithdrawal", Assert.Single(completed.Entries.Items, item => item.Id == withdrawal.Id).Kind);
     }
 
     [DisposablePostgresFact]
