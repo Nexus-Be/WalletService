@@ -26,6 +26,8 @@ bld/
 
 ## User-specific files
 *.rsuser
+*.code-workspace
+.local/
 
 ## OS generated files
 .DS_Store
@@ -33,6 +35,7 @@ bld/
 ._*
 Thumbs.db
 ehthumbs.db
+Library/
 
 ## Environment Variables & Secrets (DO NOT COMMIT)
 .env
@@ -52,3 +55,11 @@ appsettings*.json
 !appsettings*.example.json
 !appsettings.example.json
 !appsettings.*.example.json
+
+## AI Agents & Local Customizations
+.agents/
+.claude/
+.cursor/
+.gitnexus/
+.specify/
+
